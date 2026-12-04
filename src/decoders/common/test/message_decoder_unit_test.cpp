@@ -804,7 +804,7 @@ TEST(MessageDecoderContainerTypesTest, FixedStorageWritesReplacesAndVisitsRecord
     records[0].SetFieldValue(*valueField, values[0]);
     records[1].SetFieldValue(*valueField, values[1]);
     ASSERT_EQ(records.size(), 2U);
-    EXPECT_THROW(records[2].SetFieldValue(*valueField, values[0]), std::runtime_error);
+    EXPECT_THROW(records[2].SetFieldValue(*valueField, values[0]), std::out_of_range);
 
     CompositeField replacement(fieldInfo);
     replacement.SetFieldValue(*valueField, 33U);
