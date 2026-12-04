@@ -321,6 +321,80 @@ static void DecompressRangeCmp2(benchmark::State& state) { DecompressRangeCmpGen
 static void DecompressRangeCmp4(benchmark::State& state) { DecompressRangeCmpGeneral(state, RANGECMP4_MSG_ID, rangecmp4Log.data()); }
 static void DecompressRangeCmp5(benchmark::State& state) { DecompressRangeCmpGeneral(state, RANGECMP5_MSG_ID, rangecmp5Log.data()); }
 
+// Decodes a message's body, keeping its header in header_ so that the body can be re-encoded
+static CompositeField DecodeBody(const MessageDatabase::Ptr& clJsonDb_, const unsigned char* data_, uint32_t length_, IntermediateHeader& header_)
+{
+    const HeaderDecoder headerDecoder(clJsonDb_);
+    const MessageDecoder messageDecoder(clJsonDb_);
+    MetaDataStruct metaData;
+    CompositeField message;
+
+    metaData.uiLength = length_;
+    (void)headerDecoder.Decode(data_, header_, metaData);
+    (void)messageDecoder.Decode(data_ + metaData.uiHeaderLength, message, metaData);
+    return message;
+}
+
+// Re-encodes the RANGE log in the binary format, so that its obs field decodes to a flat FieldArray
+static CompositeField DecodeBinaryRange(const MessageDatabase::Ptr& clJsonDb_)
+{
+    IntermediateHeader header;
+    const CompositeField asciiMessage = DecodeBody(clJsonDb_, rangeAscii, static_cast<uint32_t>(sizeof(rangeAscii)), header);
+
+    const Encoder encoder(clJsonDb_);
+    unsigned char encodeBuffer[MAX_ASCII_MESSAGE_LENGTH];
+    unsigned char* bufferPtr = encodeBuffer;
+    MessageDataStruct messageData;
+    (void)encoder.Encode(&bufferPtr, sizeof(encodeBuffer), header, asciiMessage, messageData, ENCODE_FORMAT::BINARY);
+
+    IntermediateHeader binaryHeader;
+    return DecodeBody(clJsonDb_, messageData.pucMessage, messageData.uiMessageLength, binaryHeader);
+}
+
+// Iterates over every record of the obs field and reads its psr, adr and C_No values
+static void IterateRangeObsFields(benchmark::State& state, const MessageDatabase::Ptr& clJsonDb_, const CompositeField& message_)
+{
+    const auto pstRangeDef = clJsonDb_->GetMsgDef("RANGE");
+    const auto pstObsDef = pstRangeDef->fieldInfo.at(pstRangeDef->latestMessageCrc)->GetFieldDefByName("obs");
+    const auto pstObsFieldArrayDef = std::dynamic_pointer_cast<const FieldArrayField>(pstObsDef);
+    const auto pstPsrDef = pstObsFieldArrayDef->fieldInfo->GetFieldDefByName("psr");
+    const auto pstAdrDef = pstObsFieldArrayDef->fieldInfo->GetFieldDefByName("adr");
+    const auto pstCnoDef = pstObsFieldArrayDef->fieldInfo->GetFieldDefByName("C_No");
+
+    for ([[maybe_unused]] auto _ : state)
+    {
+        double psrSum = 0.0;
+        double adrSum = 0.0;
+        float cnoSum = 0.0F;
+        for (const auto& obs : message_.GetFieldValue<FieldArray>(*pstObsDef))
+        {
+            psrSum += obs.GetFieldValue<double>(*pstPsrDef);
+            adrSum += obs.GetFieldValue<double>(*pstAdrDef);
+            cnoSum += obs.GetFieldValue<float>(*pstCnoDef);
+        }
+        benchmark::DoNotOptimize(psrSum);
+        benchmark::DoNotOptimize(adrSum);
+        benchmark::DoNotOptimize(cnoSum);
+    }
+}
+
+static void IterateRangeObsFieldsAscii(benchmark::State& state)
+{
+    MessageDatabase::Ptr clJsonDb = LoadJsonDbFile(std::getenv("TEST_DATABASE_PATH"));
+    IntermediateHeader header;
+    const CompositeField message = DecodeBody(clJsonDb, rangeAscii, static_cast<uint32_t>(sizeof(rangeAscii)), header);
+
+    IterateRangeObsFields(state, clJsonDb, message);
+}
+
+static void IterateRangeObsFieldsBinary(benchmark::State& state)
+{
+    MessageDatabase::Ptr clJsonDb = LoadJsonDbFile(std::getenv("TEST_DATABASE_PATH"));
+    const CompositeField message = DecodeBinaryRange(clJsonDb);
+
+    IterateRangeObsFields(state, clJsonDb, message);
+}
+
 BENCHMARK(Parse);
 BENCHMARK(FrameAscii);
 BENCHMARK(FrameAbbAscii);
@@ -348,6 +422,8 @@ BENCHMARK(DecompressRangeCmp);
 BENCHMARK(DecompressRangeCmp2);
 BENCHMARK(DecompressRangeCmp4);
 BENCHMARK(DecompressRangeCmp5);
+BENCHMARK(IterateRangeObsFieldsAscii);
+BENCHMARK(IterateRangeObsFieldsBinary);
 BENCHMARK(LoadJson);
 
 int main(int argc, char** argv)
