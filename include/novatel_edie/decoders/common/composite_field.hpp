@@ -710,11 +710,11 @@ class CompositeField
     //! \param[in] size_ Number of bytes in the borrowed slice.
     //! \param[in] fieldInfo_ The field info describing the slice.
     // ---------------------------------------------------------------------------
-    [[nodiscard]] static CompositeField ViewFixedFields(const std::byte* data_, size_t size_, FieldInfo::ConstPtr fieldInfo_)
+    [[nodiscard]] static CompositeField ViewFixedFields(const std::byte* data_, size_t size_, const FieldInfo::ConstPtr& fieldInfo_)
     {
         CompositeField view;
         view.fixedFields = FixedFieldRegion::View(data_, size_);
-        view.fieldInfo = std::move(fieldInfo_);
+        view.fieldInfo = fieldInfo_;
         return view;
     }
 
@@ -1185,7 +1185,9 @@ template <bool Mutable> template <typename Fn> decltype(auto) FieldArray::FieldA
     if (const auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::forward<Fn>(fn_)((*records)[index]); }
     const auto& bytes = std::get<FixedFieldRegion>(fieldArray->storage);
     const size_t recordBytes = fieldArray->fieldInfo->fixedFieldBytes;
-    const auto view = CompositeField::ViewFixedFields(bytes.data() + index * recordBytes, recordBytes, fieldArray->fieldInfo);
+    // Non-owning: the view only lives for the callback, and the FieldArray keeps fieldInfo alive
+    const FieldInfo::ConstPtr nonOwningInfo(FieldInfo::ConstPtr(), fieldArray->fieldInfo.get());
+    const auto view = CompositeField::ViewFixedFields(bytes.data() + index * recordBytes, recordBytes, nonOwningInfo);
     return std::forward<Fn>(fn_)(view);
 }
 
