@@ -225,3 +225,22 @@ def test_reset_message_counts(parser: oem.Parser):
     parser.write(BESTPOS_ASCII)
     list(parser)
     assert parser.message_counts == {(BESTPOS_ID, ne.DECODE_FORMAT.ASCII, 0): 1}
+
+
+def test_parsers_keep_separate_metadata():
+    # Arrange
+    abbrev = (b"<BESTPOS COM1 0 55.0 FINESTEERING 1419 340033.000 02000040 6145 149\r\n"
+              b'<     SOL_COMPUTED NARROW_INT 51.11635910242 -114.03832763833 1064.5093 -16.2712 '
+              b'WGS84 0.0135 0.0084 0.0173 "AAAA" 0.000 0.000 12 11 11 11 00 01 00 33\r\n')
+    parser_a, parser_b = oem.Parser(), oem.Parser()
+    parser_a.write(abbrev)
+    parser_b.write(b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397")
+    # Act
+    with pytest.raises(ne.BufferEmptyException):
+        parser_a.read()
+    with pytest.raises(ne.BufferEmptyException):
+        parser_b.read()
+    msg = parser_a.read(decode_incomplete_abbreviated=True)
+    # Assert
+    assert isinstance(msg, oem.Message)
+    assert msg.name == "BESTPOS"
