@@ -33,7 +33,6 @@ nb::object py_oem::HandlePythonReadStatus(STATUS status_, MessageDataStruct& mes
 
 nb::object py_oem::PyParser::PyRead(bool decode_incomplete)
 {
-    static oem::MetaDataStruct metadata;
     static MessageDataStruct message_data;
     py_oem::PyHeader header;
     CompositeField message_fields;
@@ -57,7 +56,6 @@ nb::object py_oem::PyParser::PyIterRead()
 nb::object py_oem::PyParser::PyConvert(ENCODE_FORMAT fmt, bool decode_incomplete)
 {
     static nb::handle py_type = nb::type<py_common::PyMessageData>();
-    static oem::MetaDataStruct metadata;
     static MessageDataStruct message_data;
     static py_oem::PyHeader header;
     static CompositeField message_fields;

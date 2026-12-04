@@ -19,6 +19,7 @@ class PyParser : public oem::Parser
 {
   private:
     py_common::PyMessageDatabase::Ptr pclPyMessageDb;
+    oem::MetaDataStruct metadata; // Holds the frame's state across BUFFER_EMPTY returns
 
   public:
     // inherit constructors

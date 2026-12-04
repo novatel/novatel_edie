@@ -18,6 +18,7 @@ class PyFileParser : public oem::FileParser
 {
   private:
     py_common::PyMessageDatabase::Ptr pclPyMessageDb;
+    oem::MetaDataStruct metadata;
     void SetStreamByPath(const std::filesystem::path& filepath_)
     {
         auto ifs = std::make_shared<std::ifstream>(filepath_, std::ios::binary);
