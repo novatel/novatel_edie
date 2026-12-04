@@ -458,29 +458,60 @@ class FixedFieldRegion
 //! \tparam T The value type (trivially copyable, never a TypedBuffer<E>).
 //! \param[in] region_ The byte storage to read from.
 //! \param[in] field_ The field definition describing offset.
+//! \param[in] baseIndex_ Optional base byte offset (e.g. flat-array row start).
 // ---------------------------------------------------------------------------
-template <typename T> [[nodiscard]] inline T LoadScalarField(const FixedFieldRegion& region_, const BaseField& field_)
+template <typename T> [[nodiscard]] inline T LoadScalarField(const FixedFieldRegion& region_, const BaseField& field_, size_t baseIndex_ = 0)
 {
     static_assert(std::is_trivially_copyable_v<T> && !is_specialization_of_v<T, TypedBuffer>,
                   "LoadScalarField only supports trivially copyable types");
 #ifndef NDEBUG
     AssertFixedFieldType<T>(field_);
 #endif
-    return region_.Load<T>(field_.index);
+    return region_.Load<T>(baseIndex_ + field_.index);
 }
 
 // ---------------------------------------------------------------------------
-//! \brief Interpret and load a single fixed field value (scalar/enum, or a
-//!     TypedBuffer view over a fixed-length array) from raw byte storage.
+//! \brief Load a single element of a FIXED_LENGTH_ARRAY field from raw storage.
 //!
-//! This holds the schema knowledge that used to live inside FixedFieldRegion,
-//! keeping that class a pure byte store.
+//! \tparam T The element value type (trivially copyable).
+//! \param[in] region_ The byte storage to read from.
+//! \param[in] elemIndex_ The array element index.
+//! \param[in] field_ The array field definition.
+//! \param[in] baseIndex_ Optional base byte offset (e.g. flat-array row start).
+// ---------------------------------------------------------------------------
+template <typename T>
+[[nodiscard]] inline T LoadFixedFieldElement(const FixedFieldRegion& region_, size_t elemIndex_, const BaseField& field_, size_t baseIndex_ = 0)
+{
+    static_assert(std::is_trivially_copyable_v<T>, "LoadFixedFieldElement only supports trivially copyable types");
+    if (elemIndex_ >= FixedElementCount(field_)) { throw std::runtime_error("GetFieldValue<T>(): index out of bounds for fixed-length array field"); }
+    if constexpr (std::is_same_v<T, bool>)
+    {
+#ifndef NDEBUG
+        AssertFixedFieldType<bool>(field_);
+#endif
+        return static_cast<bool>(region_.Load<uint8_t>(baseIndex_ + field_.index + elemIndex_));
+    }
+    else
+    {
+#ifndef NDEBUG
+        AssertFixedFieldType<T>(field_);
+#endif
+        return region_.Load<T>(baseIndex_ + field_.index + (elemIndex_ * sizeof(T)));
+    }
+}
+
+// ---------------------------------------------------------------------------
+//! \brief Load a fixed field value from raw byte storage: a scalar, a TypedBuffer
+//!     view over a FIXED_LENGTH_ARRAY, or one element of a FIXED_LENGTH_ARRAY.
 //!
 //! \tparam T The value type (trivially copyable, or a TypedBuffer<E>).
 //! \param[in] region_ The byte storage to read from.
 //! \param[in] field_ The field definition describing type and offset.
+//! \param[in] elementIndex_ The array element index, when T is an element of a FIXED_LENGTH_ARRAY.
+//! \param[in] baseIndex_ Optional base byte offset (e.g. flat-array row start).
 // ---------------------------------------------------------------------------
-template <typename T> [[nodiscard]] inline T LoadFixedField(const FixedFieldRegion& region_, const BaseField& field_)
+template <typename T>
+[[nodiscard]] inline T LoadFixedField(const FixedFieldRegion& region_, const BaseField& field_, size_t elementIndex_ = 0, size_t baseIndex_ = 0)
 {
     static_assert(std::is_trivially_copyable_v<T> || is_specialization_of_v<T, TypedBuffer>,
                   "LoadFixedField only supports trivially copyable types or TypedBuffer specializations");
@@ -492,9 +523,9 @@ template <typename T> [[nodiscard]] inline T LoadFixedField(const FixedFieldRegi
 #ifndef NDEBUG
             AssertFixedFieldType<T>(field_);
 #endif
-            return T{region_.data() + field_.index, FixedElementCount(field_)};
+            return T{region_.data() + baseIndex_ + field_.index, FixedElementCount(field_)};
         }
-        else { throw std::runtime_error("LoadFixedField<T>(): T must be TypedBuffer<E> for FIXED_LENGTH_ARRAY"); }
+        else { return LoadFixedFieldElement<T>(region_, elementIndex_, field_, baseIndex_); }
     case FIELD_TYPE::RESPONSE_ID: [[fallthrough]];
     case FIELD_TYPE::ENUM: [[fallthrough]];
     case FIELD_TYPE::SIMPLE:
@@ -502,36 +533,8 @@ template <typename T> [[nodiscard]] inline T LoadFixedField(const FixedFieldRegi
         {
             throw std::runtime_error("LoadFixedField<T>(): T must not be TypedBuffer<E> for SIMPLE or ENUM fields");
         }
-        else { return LoadScalarField<T>(region_, field_); }
+        else { return LoadScalarField<T>(region_, field_, baseIndex_); }
     default: throw std::runtime_error("LoadFixedField<T>(): unsupported field type for LoadFixedField");
-    }
-}
-
-// ---------------------------------------------------------------------------
-//! \brief Load a single element of a FIXED_LENGTH_ARRAY field from raw storage.
-//!
-//! \tparam T The element value type (trivially copyable).
-//! \param[in] region_ The byte storage to read from.
-//! \param[in] elemIndex_ The array element index.
-//! \param[in] field_ The array field definition.
-// ---------------------------------------------------------------------------
-template <typename T> [[nodiscard]] inline T LoadFixedFieldElement(const FixedFieldRegion& region_, size_t elemIndex_, const BaseField& field_)
-{
-    static_assert(std::is_trivially_copyable_v<T>, "LoadFixedFieldElement only supports trivially copyable types");
-    if (elemIndex_ >= FixedElementCount(field_)) { throw std::runtime_error("GetFieldValue<T>(): index out of bounds for fixed-length array field"); }
-    if constexpr (std::is_same_v<T, bool>)
-    {
-#ifndef NDEBUG
-        AssertFixedFieldType<bool>(field_);
-#endif
-        return static_cast<bool>(region_.Load<uint8_t>(field_.index + elemIndex_));
-    }
-    else
-    {
-#ifndef NDEBUG
-        AssertFixedFieldType<T>(field_);
-#endif
-        return region_.Load<T>(field_.index + (elemIndex_ * sizeof(T)));
     }
 }
 
@@ -553,11 +556,17 @@ class FieldArray
         using FieldArrayPointer = std::conditional_t<Mutable, FieldArray*, const FieldArray*>;
 
         FieldArrayPointer fieldArray;
-        size_t index;
+        size_t index;     // Always in range: records are only made by FieldArray, which checks it
+        size_t rowOffset; // Byte offset of a contiguously stored record, computed once rather than on every read
+
+        FieldArrayRecord(FieldArrayPointer fieldArray_, size_t index_)
+            : fieldArray(fieldArray_), index(index_),
+              rowOffset(std::holds_alternative<FixedFieldRegion>(fieldArray_->storage) ? index_ * fieldArray_->fieldInfo->fixedFieldBytes : 0)
+        {
+        }
+        friend class FieldArray;
 
       public:
-        FieldArrayRecord(FieldArrayPointer fieldArray_, size_t index_) : fieldArray(fieldArray_), index(index_) {}
-
         //! Call fn_ with a const CompositeField& valid only for the duration of the call.
         template <typename Fn> decltype(auto) WithFields(Fn&& fn_) const;
 
@@ -605,9 +614,9 @@ class FieldArray
 
     [[nodiscard]] const FieldInfo::ConstPtr& GetFieldInfo() const { return fieldInfo; }
 
-    [[nodiscard]] FieldArrayRecord<true> operator[](size_t index_) { return FieldArrayRecord<true>(this, index_); }
+    [[nodiscard]] FieldArrayRecord<true> operator[](size_t index_) { return FieldArrayRecord<true>(this, CheckIndex(index_)); }
 
-    [[nodiscard]] FieldArrayRecord<false> operator[](size_t index_) const { return FieldArrayRecord<false>(this, index_); }
+    [[nodiscard]] FieldArrayRecord<false> operator[](size_t index_) const { return FieldArrayRecord<false>(this, CheckIndex(index_)); }
 
     [[nodiscard]] const_iterator begin() const;
     [[nodiscard]] const_iterator end() const;
@@ -619,6 +628,12 @@ class FieldArray
     FieldInfo::ConstPtr fieldInfo;
 
     template <typename T> void SetFieldValue(const BaseField& fieldDef_, size_t index_, T&& value_);
+
+    [[nodiscard]] size_t CheckIndex(size_t index_) const
+    {
+        if (index_ >= size()) { throw std::out_of_range("FieldArray: record index out of range"); }
+        return index_;
+    }
 
     //! The records' bytes if they are stored contiguously, otherwise nullptr.
     [[nodiscard]] const std::byte* GetRawDataPointer() const
@@ -1162,7 +1177,7 @@ struct FieldArray::const_iterator
     size_t index;
     const_iterator(const FieldArray* fieldArray_, size_t index_) : fieldArray(fieldArray_), index(index_) {}
 
-    reference operator*() const { return (*fieldArray)[index]; }
+    reference operator*() const { return {fieldArray, index}; }
     pointer operator->() const { return {**this}; }
 
     const_iterator& operator++()
@@ -1181,28 +1196,39 @@ inline FieldArray::const_iterator FieldArray::end() const { return {this, size()
 
 template <bool Mutable> template <typename Fn> decltype(auto) FieldArray::FieldArrayRecord<Mutable>::WithFields(Fn&& fn_) const
 {
-    if (index >= fieldArray->size()) { throw std::out_of_range("FieldArray: record index out of range"); }
     if (const auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::forward<Fn>(fn_)((*records)[index]); }
     const auto& bytes = std::get<FixedFieldRegion>(fieldArray->storage);
     const size_t recordBytes = fieldArray->fieldInfo->fixedFieldBytes;
     // Non-owning: the view only lives for the callback, and the FieldArray keeps fieldInfo alive
     const FieldInfo::ConstPtr nonOwningInfo(FieldInfo::ConstPtr(), fieldArray->fieldInfo.get());
-    const auto view = CompositeField::ViewFixedFields(bytes.data() + index * recordBytes, recordBytes, nonOwningInfo);
+    const auto view = CompositeField::ViewFixedFields(bytes.data() + rowOffset, recordBytes, nonOwningInfo);
     return std::forward<Fn>(fn_)(view);
 }
 
 template <bool Mutable>
 template <typename T>
-FieldValueResult<T> FieldArray::FieldArrayRecord<Mutable>::GetFieldValue(const BaseField& field_, size_t elementIndex_) const
+inline FieldValueResult<T> FieldArray::FieldArrayRecord<Mutable>::GetFieldValue(const BaseField& field_, size_t elementIndex_) const
 {
-    return WithFields([&](const CompositeField& fields) -> FieldValueResult<T> { return fields.GetFieldValue<T>(field_, elementIndex_); });
+    if (const auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage))
+    {
+        return (*records)[index].template GetFieldValue<T>(field_, elementIndex_);
+    }
+    if constexpr (std::is_trivially_copyable_v<T>) // Contiguous records only hold fixed fields
+    {
+        const auto& bytes = std::get<FixedFieldRegion>(fieldArray->storage);
+        return LoadFixedField<T>(bytes, field_, elementIndex_, rowOffset);
+    }
+    else { throw std::runtime_error("GetFieldValue<T>(): contiguous records only hold fixed fields"); }
 }
 
 template <bool Mutable>
 template <typename T>
 FieldValueResult<T> FieldArray::FieldArrayRecord<Mutable>::GetFieldValueByName(const std::string& name_, size_t elementIndex_) const
 {
-    return WithFields([&](const CompositeField& fields) -> FieldValueResult<T> { return fields.GetFieldValueByName<T>(name_, elementIndex_); });
+    if (fieldArray->fieldInfo == nullptr) { throw std::runtime_error("FieldArrayRecord::GetFieldValueByName(): field info is not set"); }
+    const auto field = fieldArray->fieldInfo->GetFieldDefByName(name_);
+    if (field == nullptr) { throw std::runtime_error("FieldArrayRecord::GetFieldValueByName(): field not found: " + name_); }
+    return GetFieldValue<T>(*field, elementIndex_);
 }
 
 template <bool Mutable> decltype(auto) FieldArray::FieldArrayRecord<Mutable>::GetFieldValueVariant(const BaseField& field_) const
@@ -1259,7 +1285,7 @@ template <typename T> void FieldArray::SetFieldValue(const BaseField& fieldDef_,
 {
     if (auto* records = std::get_if<CompositeFieldArray>(&storage))
     {
-        records->at(index_).SetFieldValue(fieldDef_, std::forward<T>(value_));
+        (*records)[index_].SetFieldValue(fieldDef_, std::forward<T>(value_));
         return;
     }
 
@@ -1269,7 +1295,6 @@ template <typename T> void FieldArray::SetFieldValue(const BaseField& fieldDef_,
     {
         if constexpr (is_fixed_field_value_v<ValueT>)
         {
-            if (index_ >= size()) { throw std::runtime_error("SetFieldValue(): record index out of range"); }
             std::get<FixedFieldRegion>(storage).SetFieldValue(fieldDef_, value_, index_ * fieldInfo->fixedFieldBytes);
             return;
         }
@@ -1282,18 +1307,17 @@ template <bool Enabled, std::enable_if_t<Enabled && Mutable, int>>
 CompositeField FieldArray::FieldArrayRecord<Mutable>::ReplaceRecord(CompositeField record_) const
 {
     // record_ is taken by value, so it is safe to replace a record with itself
-    if (auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::exchange(records->at(index), std::move(record_)); }
+    if (auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::exchange((*records)[index], std::move(record_)); }
 
     auto& fields = std::get<FixedFieldRegion>(fieldArray->storage);
-    if (index >= fieldArray->size()) { throw std::out_of_range("ReplaceRecord(): index out of range"); }
     const size_t recordBytes = fieldArray->fieldInfo->fixedFieldBytes;
     if (!record_.GetVarFields().empty() || record_.GetFixedFields().size() != recordBytes)
     {
         throw std::runtime_error("FieldArray::ReplaceRecord(): record must have exactly the array's fixed fields and no variable-length fields");
     }
     CompositeField previous(fieldArray->fieldInfo);
-    previous.SetFixedData(fields.data() + (index * recordBytes), recordBytes);
-    fields.SetData(index * recordBytes, record_.GetFixedFields().data(), recordBytes);
+    previous.SetFixedData(fields.data() + rowOffset, recordBytes);
+    fields.SetData(rowOffset, record_.GetFixedFields().data(), recordBytes);
     return previous;
 }
 
