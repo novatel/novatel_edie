@@ -45,6 +45,8 @@ jobs:
 
       - name: Build main branch
         run: |
+          # Build main with the current branch's benchmark.cpp so both executables run identical benchmark code
+          cp benchmarks/benchmark.cpp main/benchmarks/benchmark.cpp
           cmake -S main -B main/build-main -DCMAKE_BUILD_TYPE=Release -G Ninja -DBUILD_BENCHMARKS=ON -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
           cmake --build main/build-main --parallel --config Release
 
