@@ -8,6 +8,8 @@ namespace nb = nanobind;
 namespace novatel::edie::oem {
 class PyFramer : public Framer
 {
+    MetaDataStruct metadata; // Holds the frame's state across INCOMPLETE returns
+
   public:
     PyFramer() : Framer(){};
 
