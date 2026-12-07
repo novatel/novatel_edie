@@ -13,7 +13,6 @@ using namespace novatel::edie::py_common;
 nb::tuple oem::PyFramer::PyGetFrame(uint32_t buffer_size)
 {
     std::vector<char> buffer(buffer_size);
-    thread_local oem::MetaDataStruct metadata; // maintain metadata until frame is returned
     oem::MetaDataStruct metadata_copy;
     STATUS status = GetFrame(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata);
     switch (status)

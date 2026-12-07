@@ -17,7 +17,6 @@ using namespace novatel::edie::py_common;
 
 nb::object py_oem::PyFileParser::PyRead()
 {
-    static oem::MetaDataStruct metadata;
     static MessageDataStruct message_data;
     py_oem::PyHeader header;
     CompositeField message_fields;
@@ -42,7 +41,6 @@ nb::object py_oem::PyFileParser::PyIterRead()
 nb::object py_oem::PyFileParser::PyConvert(ENCODE_FORMAT fmt)
 {
     static nb::handle py_type = nb::type<py_common::PyMessageData>();
-    static oem::MetaDataStruct metadata;
     static MessageDataStruct message_data;
     static py_oem::PyHeader header;
     static CompositeField message_fields;

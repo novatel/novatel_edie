@@ -916,3 +916,23 @@ def test_threaded_split_logs():
     if not errors.empty():
         pytest.fail(f"Threading test failed with {errors.qsize()} errors: \n\t" +
                     "\n\t".join(errors.get() for _ in range(errors.qsize())))
+
+
+def test_framers_keep_separate_metadata():
+    # Arrange
+    abbrev_header = b"<BESTPOS COM1 0 55.0 FINESTEERING 1419 340033.000 02000040 6145 149\r\n"
+    abbrev_body = (b'<     SOL_COMPUTED NARROW_INT 51.11635910242 -114.03832763833 1064.5093 -16.2712 '
+                   b'WGS84 0.0135 0.0084 0.0173 "AAAA" 0.000 0.000 12 11 11 11 00 01 00 33\r\n')
+    framer_a, framer_b = oem.Framer(), oem.Framer()
+    framer_a.write(abbrev_header)
+    framer_b.write(b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397")
+    # Act
+    with pytest.raises(ne.IncompleteException):
+        framer_a.get_frame()
+    with pytest.raises(ne.IncompleteException):
+        framer_b.get_frame()
+    framer_a.write(abbrev_body + b"[COM1]")
+    frame, meta = framer_a.get_frame()
+    # Assert
+    assert meta.format == DECODE_FORMAT.ABB_ASCII
+    assert frame == abbrev_header + abbrev_body
