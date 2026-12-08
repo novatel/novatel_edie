@@ -291,11 +291,17 @@ class FixedFieldRegion
 {
   private:
     std::vector<std::byte> byteRegion;
-    // Non-owning view mode: when viewData is non-null, reads are served from the
-    // borrowed memory [viewData, viewData + viewSize) instead of byteRegion.
-    // A viewing region is read-only; mutating operations are not permitted.
-    const std::byte* viewData = nullptr;
-    size_t viewSize = 0;
+    // The bytes that reads are served from: byteRegion's, or in non-owning view mode the borrowed memory.
+    // They are kept up to date by every operation that changes them, so that the hot read path needs no
+    // branch on the mode. A viewing region is read-only; mutating operations are not permitted.
+    const std::byte* activeData = nullptr;
+    size_t activeSize = 0;
+
+    void UseOwnedBytes()
+    {
+        activeData = byteRegion.data();
+        activeSize = byteRegion.size();
+    }
 
     // Whether [start_, start_ + len_) lies within byteRegion. Written so the sum can't wrap, which also
     // lets GCC prove guarded memcpys stay in bounds (avoiding false -Warray-bounds errors).
@@ -304,15 +310,30 @@ class FixedFieldRegion
   public:
     FixedFieldRegion() = default;
 
-    FixedFieldRegion(std::vector<std::byte>&& data_) : byteRegion(std::move(data_)) {}
+    FixedFieldRegion(std::vector<std::byte>&& data_) : byteRegion(std::move(data_)) { UseOwnedBytes(); }
 
-    FixedFieldRegion(size_t sz_) : byteRegion(sz_) {}
+    FixedFieldRegion(size_t sz_) : byteRegion(sz_) { UseOwnedBytes(); }
 
     // Copies always own their bytes, so copying a view never aliases the viewed memory
-    FixedFieldRegion(const FixedFieldRegion& other_) : byteRegion(other_.data(), other_.data() + other_.size()) {}
-    FixedFieldRegion(FixedFieldRegion&&) noexcept = default;
+    FixedFieldRegion(const FixedFieldRegion& other_) : byteRegion(other_.data(), other_.data() + other_.size()) { UseOwnedBytes(); }
+    FixedFieldRegion(FixedFieldRegion&& other_) noexcept { *this = std::move(other_); }
     FixedFieldRegion& operator=(const FixedFieldRegion& other_) { return *this = FixedFieldRegion(other_); }
-    FixedFieldRegion& operator=(FixedFieldRegion&&) noexcept = default;
+    FixedFieldRegion& operator=(FixedFieldRegion&& other_) noexcept
+    {
+        if (this == &other_) { return *this; }
+        const bool otherIsView = other_.IsView();
+        byteRegion = std::move(other_.byteRegion);
+        if (otherIsView)
+        {
+            activeData = other_.activeData;
+            activeSize = other_.activeSize;
+        }
+        else { UseOwnedBytes(); }
+        // Leave the source as an empty owning region
+        other_.byteRegion.clear();
+        other_.UseOwnedBytes();
+        return *this;
+    }
 
     // ---------------------------------------------------------------------------
     //! \brief Create a non-owning FixedFieldRegion that borrows external bytes.
@@ -327,17 +348,17 @@ class FixedFieldRegion
     [[nodiscard]] static FixedFieldRegion View(const std::byte* data_, size_t size_)
     {
         FixedFieldRegion region;
-        region.viewData = data_;
-        region.viewSize = size_;
+        region.activeData = data_;
+        region.activeSize = size_;
         return region;
     }
 
     //! \brief Whether this region borrows external memory (read-only view).
-    [[nodiscard]] bool IsView() const { return viewData != nullptr; }
+    [[nodiscard]] bool IsView() const { return activeData != byteRegion.data(); }
 
-    size_t size() const { return viewData != nullptr ? viewSize : byteRegion.size(); }
+    size_t size() const { return activeSize; }
 
-    const std::byte* data() const { return viewData != nullptr ? viewData : byteRegion.data(); }
+    const std::byte* data() const { return activeData; }
 
     // ---------------------------------------------------------------------------
     //! \brief Resize the FixedFieldRegion.
@@ -348,6 +369,7 @@ class FixedFieldRegion
     {
         assert(!IsView() && "resize() is not permitted on a non-owning FixedFieldRegion view");
         byteRegion.resize(sz_);
+        UseOwnedBytes();
     }
 
     // ---------------------------------------------------------------------------

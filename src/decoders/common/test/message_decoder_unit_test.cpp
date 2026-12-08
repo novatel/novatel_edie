@@ -765,6 +765,73 @@ TEST(MessageDecoderContainerTypesTest, FixedFieldRegionSimpleFieldRoundTripAndBo
     EXPECT_THROW(fields.SetFieldValue(simpleField, inValue), std::runtime_error);
 }
 
+TEST(MessageDecoderContainerTypesTest, FixedFieldRegionViewReadsBorrowedBytes)
+{
+    const uint32_t borrowed[2] = {0x11111111U, 0x22222222U};
+    const auto* bytes = reinterpret_cast<const std::byte*>(borrowed);
+
+    const FixedFieldRegion view = FixedFieldRegion::View(bytes, sizeof(borrowed));
+    EXPECT_TRUE(view.IsView());
+    EXPECT_EQ(view.size(), sizeof(borrowed));
+    EXPECT_EQ(view.data(), bytes);
+    EXPECT_EQ(view.Load<uint32_t>(sizeof(uint32_t)), borrowed[1]);
+
+    // A copy owns its bytes rather than aliasing the viewed memory
+    const FixedFieldRegion copy(view);
+    EXPECT_FALSE(copy.IsView());
+    EXPECT_NE(copy.data(), bytes);
+    EXPECT_EQ(copy.size(), sizeof(borrowed));
+    EXPECT_EQ(copy.Load<uint32_t>(0), borrowed[0]);
+}
+
+TEST(MessageDecoderContainerTypesTest, FixedFieldRegionMoveKeepsBytesAndEmptiesSource)
+{
+    BaseField simpleField("simple", FIELD_TYPE::SIMPLE, "%u", DATA_TYPE::UINT);
+    simpleField.index = 0;
+
+    FixedFieldRegion owned(sizeof(uint32_t));
+    owned.SetFieldValue(simpleField, 0xAABBCCDDU);
+
+    FixedFieldRegion movedTo(std::move(owned));
+    EXPECT_FALSE(movedTo.IsView());
+    EXPECT_EQ(movedTo.size(), sizeof(uint32_t));
+    EXPECT_EQ(LoadFixedField<uint32_t>(movedTo, simpleField), 0xAABBCCDDU);
+    EXPECT_EQ(owned.size(), 0U); // NOLINT(bugprone-use-after-move): a moved-from region is empty
+    EXPECT_FALSE(owned.IsView());
+
+    // Moving a view hands over the borrowed memory without taking ownership
+    const uint32_t borrowed = 0x01020304U;
+    FixedFieldRegion view = FixedFieldRegion::View(reinterpret_cast<const std::byte*>(&borrowed), sizeof(borrowed));
+    FixedFieldRegion movedView;
+    movedView = std::move(view);
+    EXPECT_TRUE(movedView.IsView());
+    EXPECT_EQ(LoadFixedField<uint32_t>(movedView, simpleField), borrowed);
+    EXPECT_EQ(view.size(), 0U); // NOLINT(bugprone-use-after-move)
+
+    // Assigning an owned region over a view makes the target own its bytes again
+    movedView = std::move(movedTo);
+    EXPECT_FALSE(movedView.IsView());
+    EXPECT_EQ(LoadFixedField<uint32_t>(movedView, simpleField), 0xAABBCCDDU);
+}
+
+TEST(MessageDecoderContainerTypesTest, FixedFieldRegionResizeKeepsReadsInSync)
+{
+    FixedFieldRegion fields;
+    EXPECT_EQ(fields.size(), 0U);
+
+    fields.resize(sizeof(uint32_t));
+    EXPECT_EQ(fields.size(), sizeof(uint32_t));
+    EXPECT_EQ(fields.Load<uint32_t>(0), 0U);
+
+    // Growing may reallocate, so reads must follow the new buffer
+    BaseField simpleField("simple", FIELD_TYPE::SIMPLE, "%u", DATA_TYPE::UINT);
+    simpleField.index = 0;
+    fields.SetFieldValue(simpleField, 7U);
+    fields.resize(1024 * sizeof(uint32_t));
+    EXPECT_EQ(fields.size(), 1024 * sizeof(uint32_t));
+    EXPECT_EQ(LoadFixedField<uint32_t>(fields, simpleField), 7U);
+}
+
 TEST(MessageDecoderContainerTypesTest, FixedFieldRegionArrayElementAccess)
 {
     FixedFieldRegion fields(3 * sizeof(uint32_t));
