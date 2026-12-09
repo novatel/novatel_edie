@@ -294,11 +294,11 @@ struct PyResponse : public PyEncodableField
 
     nb::object GetEnumValue()
     {
-        nb::object response_enum = parentDb->GetEnumTypeByName("Responses");
-        if (response_enum.is_none()) { return nb::none(); }
+        EnumDefinition::ConstPtr response_def = parentDb->GetEnumDefName("Responses");
+        if (!response_def) { return nb::none(); }
         int32_t value = GetResponseId();
-        nb::object enum_val = response_enum(value);
-        return enum_val;
+        if (value < 0 || response_def->valueName.find(static_cast<uint32_t>(value)) == response_def->valueName.end()) { return nb::none(); }
+        return parentDb->GetEnumTypeByName("Responses")(value);
     }
 };
 
