@@ -248,6 +248,27 @@ def test_response(data: bytes, decoder: oem.Decoder, exp_name: str, exp_id: int,
     assert msg.response_string == exp_string
     assert msg.response_enum == exp_enum
 
+@pytest.mark.parametrize("data, exp_string", [
+    pytest.param(
+        b'#SATEL4CONFIGR,COM1,0,44.0,UNKNOWN,0,0.000,00000000,d387,0;ERROR:Parameter 4 is out of range*0059f9b3\r\n',
+        'ERROR:Parameter 4 is out of range',
+        id='ASCII ERROR response'
+        ),
+    pytest.param(
+        b'<ERROR:Invalid Message. Field = 1\r\n',
+        'ERROR:Invalid Message. Field = 1',
+        id='ABBREV ASCII ERROR response'
+        )
+])
+def test_response_id_not_in_enumerators(data: bytes, exp_string: str, decoder: oem.Decoder):
+    """Tests that a response whose ID is not in the Responses enumerators returns None for response_enum."""
+    # Act
+    msg: oem.Response = decoder.decode(data)
+    # Assert
+    assert msg.response_id == 0
+    assert msg.response_string == exp_string
+    assert msg.response_enum is None
+
 def test_loglist_message_id_subfields(decoder: oem.Decoder):
     """Tests that each LOGLIST entry splits its message ID from the logged format."""
     # Arrange
@@ -303,20 +324,3 @@ def test_to_dict(data: bytes, exp_dict: dict, decoder: oem.Decoder):
     dict_msg = msg.to_dict()
     # Assert
     assert compare_with_floating_point(dict_msg, exp_dict), f"Expected dict: {exp_dict}, but got: {dict_msg}"
-
-@pytest.mark.parametrize("data, exp_name, exp_id, exp_string, exp_enum", [pytest.param(
-        b'#FRESETR,COM1,0,73.0,UNKNOWN,0,0.000,00000000,06e5,0;OK*55c70910',
-        'FRESET',
-        1,
-        'OK',
-        oem.enums.Responses.RESPONSE_OK
-        )])
-def test_response(data: bytes, decoder: oem.Decoder, exp_name: str, exp_id: int, exp_string: str, exp_enum: oem.enums.Responses):
-    """Tests that responses are decoded correctly."""
-    # Act
-    msg: oem.Response = decoder.decode(data)
-    # Assert
-    assert msg.name == exp_name
-    assert msg.response_id == exp_id
-    assert msg.response_string == exp_string
-    assert msg.response_enum == exp_enum

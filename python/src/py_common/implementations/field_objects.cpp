@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <variant>
 
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/bind_vector.h>
 #include <nanobind/stl/list.h>
 #include <nanobind/stl/string.h>
@@ -461,15 +462,43 @@ template <bool Fixed, typename T> void PyField::set_field_value(size_t ind_, T* 
 
 template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr& arrFieldDef_, nb::handle value_)
 {
+    const auto nonPrintableCharacter = [](char c) {
+        const auto ch = static_cast<unsigned char>(c);
+        return ch < 32 || ch > 126;
+    };
     if (arrFieldDef_ == nullptr) { throw nb::type_error("Array field metadata is missing."); }
 
     size_t i = 0;
-    if (nb::isinstance<nb::str>(value_) || nb::isinstance<nb::bytes>(value_))
+    if (nb::isinstance<nb::str>(value_) || nb::isinstance<nb::bytes>(value_) ||
+        nb::isinstance<nb::bytearray>(value_) || nb::isinstance<nb::memoryview>(value_))
     {
         if (arrFieldDef_->isCsv) { throw nb::type_error("String value is not valid for a non-string array."); }
         std::string_view strVal;
-        if (nb::isinstance<nb::str>(value_)) { strVal = nb::cast<nb::str>(value_).c_str(); }
-        else { strVal = nb::cast<nb::bytes>(value_).c_str(); }
+        nb::bytes asciiBytes; // Owns the encoded bytes that strVal may point into
+        if (nb::isinstance<nb::str>(value_))
+        {
+            asciiBytes = nb::steal<nb::bytes>(PyUnicode_AsASCIIString(value_.ptr()));
+            if (!asciiBytes.is_valid()) { throw nb::python_error(); }
+            strVal = {asciiBytes.c_str(), asciiBytes.size()};
+            if (std::any_of(strVal.begin(), strVal.end(), nonPrintableCharacter))
+            {
+                throw nb::value_error("String value must contain only printable ASCII characters (32-126).");
+            }
+        }
+        else
+        {
+            try
+            {
+                // Following cast accepts any contiguous 1D array of uint8_t (bytes) - anything else will throw nb::cast_error
+                const auto bValue = nb::cast<nb::ndarray<const uint8_t, nb::ndim<1>, nb::c_contig>>(value_);
+                strVal = {reinterpret_cast<const char*>(bValue.data()), bValue.size()};
+            }
+            catch (const nb::cast_error&)
+            {
+                throw nb::type_error("Value cannot be converted to a contiguous 1D array of unsigned bytes.");
+            }
+        }
+
         if (strVal.size() > arrFieldDef_->arrayLength) { throw nb::value_error("Value exceeds maximum array size."); }
         set_field_value<Fixed>(arrFieldDef_->index, reinterpret_cast<const unsigned char*>(strVal.data()), strVal.size());
         i = strVal.size();
@@ -488,7 +517,7 @@ template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr
             });
         }
     }
-    else { throw nb::attribute_error("Value cannot be converted to a fixed length array."); }
+    else { throw nb::type_error("Value cannot be converted to an array."); }
     if constexpr (Fixed)
     {
         if (arrFieldDef_->arrayLength > i)

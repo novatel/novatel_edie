@@ -36,6 +36,7 @@ from novatel_edie.oem.messages import (
     RANGE,
     RANGE_obs_Field,
     SignalMask,
+    SOFTLOADDATA,
     TRACKSTAT,
     TRACKSTAT_chan_status_Field,
 )
@@ -508,7 +509,7 @@ class TestHeaderTypeOnEncode:
 
 
 class TestVariableLengthArray:
-    """Variable-length array setter on PASSCOM1."""
+    """Variable-length array setter on PASSCOM1 and SOFTLOADDATA."""
 
     @pytest.mark.parametrize('value,exp_value', [
         pytest.param(
@@ -523,6 +524,37 @@ class TestVariableLengthArray:
         m.buffer = value
         # Assert
         assert m.buffer == exp_value
+
+    @pytest.mark.parametrize('value', [
+        pytest.param(b'A\x00B', id='embedded-nul'),
+        pytest.param(bytes(4096), id='all-zero'),
+        pytest.param(b'A' * 10 + b'\x00' + b'B' * 4085, id='max-len-embedded-nul'),
+    ])
+    def test_set_bytes_with_nul(self, value):
+        # Act
+        m = SOFTLOADDATA(offset=0, data=value)
+        # Assert
+        assert m.data == list(value)
+        # A 28-byte header, 4-byte offset, 4-byte count, the data, then a 4-byte CRC
+        assert len(m.encode(ENCODE_FORMAT.BINARY).message) == 28 + 4 + 4 + len(value) + 4
+
+    def test_set_bytearray_data(self):
+        # Arrange
+        m = SOFTLOADDATA(offset=0)
+        value = bytearray(b'A\x00B')
+        # Act
+        m.data = value
+        # Assert
+        assert m.data == list(value)
+
+    def test_set_memoryview_data(self):
+        # Arrange
+        m = SOFTLOADDATA(offset=0)
+        value = memoryview(b'A\x00B')
+        # Act
+        m.data = value
+        # Assert
+        assert m.data == list(value)
 
 
 class TestFieldArray:
