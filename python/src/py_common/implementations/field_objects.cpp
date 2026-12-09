@@ -462,6 +462,10 @@ template <bool Fixed, typename T> void PyField::set_field_value(size_t ind_, T* 
 
 template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr& arrFieldDef_, nb::handle value_)
 {
+    const auto nonPrintableCharacter = [](char c) {
+        const auto ch = static_cast<unsigned char>(c);
+        return ch < 32 || ch > 126;
+    };
     if (arrFieldDef_ == nullptr) { throw nb::type_error("Array field metadata is missing."); }
 
     size_t i = 0;
@@ -470,12 +474,16 @@ template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr
     {
         if (arrFieldDef_->isCsv) { throw nb::type_error("String value is not valid for a non-string array."); }
         std::string_view strVal;
+        nb::bytes asciiBytes; // Owns the encoded bytes that strVal may point into
         if (nb::isinstance<nb::str>(value_))
         {
-            Py_ssize_t byte_size = 0;
-            const char* data = PyUnicode_AsUTF8AndSize(value_.ptr(), &byte_size);
-            if (!data) { throw nb::python_error(); }
-            strVal = {data, static_cast<size_t>(byte_size)};
+            asciiBytes = nb::steal<nb::bytes>(PyUnicode_AsASCIIString(value_.ptr()));
+            if (!asciiBytes.is_valid()) { throw nb::python_error(); }
+            strVal = {asciiBytes.c_str(), asciiBytes.size()};
+            if (std::any_of(strVal.begin(), strVal.end(), nonPrintableCharacter))
+            {
+                throw nb::value_error("String value must contain only printable ASCII characters (32-126).");
+            }
         }
         else
         {

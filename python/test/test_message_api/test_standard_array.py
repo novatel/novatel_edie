@@ -84,6 +84,9 @@ def _to_bytes(ints: List[int]) -> bytes:
 
 
 def _to_str(ints: List[int]) -> str:
+    """str form of the ints; values outside printable ASCII have no valid str form, so the case is skipped."""
+    if not all(32 <= i <= 126 for i in ints):
+        pytest.skip('value has no printable ASCII str form')
     return bytes(ints).decode('ascii')
 
 
@@ -284,6 +287,18 @@ class TestStandardArray:
             m = message_type()
             with pytest.raises(ValueError, match='Value exceeds maximum array size'):
                 setattr(m, field, converter(list(b'a' * OVERSIZE)))
+
+        @pytest.mark.parametrize('value', [
+            pytest.param('é€', id='non-ascii'),
+            pytest.param('A\x00B', id='embedded-nul'),
+            pytest.param('A\x1fB', id='control'),
+            pytest.param('A\x7fB', id='delete'),
+        ])
+        @pytest.mark.parametrize('field', _names(STRING_FIELDS + PRINTABLE_FIELDS))
+        def test_non_printable_str_rejected(self, message_type: type, field: str, value: str):
+            m = message_type()
+            with pytest.raises(ValueError):
+                setattr(m, field, value)
 
         @pytest.mark.parametrize('fmt', ['b', 'H', 'i', 'd'])
         @pytest.mark.parametrize('field', _names(STRING_FIELDS + PRINTABLE_FIELDS))
