@@ -61,6 +61,7 @@ NUMERIC_FIELDS = FIXED_NUMERIC_FIELDS + VARIABLE_NUMERIC_FIELDS
 ALL_FIELDS = STRING_FIELDS + PRINTABLE_FIELDS + FIXED_NUMERIC_FIELDS + VARIABLE_NUMERIC_FIELDS
 # Variable-length fields auto-generate a `<name>_length` companion field.
 VARIABLE_FIELDS = [s for s in ALL_FIELDS if s.field_type == FIELD_TYPE.VARIABLE_LENGTH_ARRAY]
+VARIABLE_STRING_FIELDS = [s for s in STRING_FIELDS if s.field_type == FIELD_TYPE.VARIABLE_LENGTH_ARRAY]
 
 
 def _names(specs: List[ArrayFieldSpec]) -> List[str]:
@@ -90,17 +91,34 @@ def _to_list(ints: List[int]) -> List[int]:
     return list(ints)
 
 
+def _to_bytearray(ints: List[int]) -> bytearray:
+    return bytearray(ints)
+
+
+def _to_memoryview(ints: List[int]) -> memoryview:
+    return memoryview(bytes(ints))
+
+
+def _to_c_string(ints: List[int]) -> str:
+    """Expected %s value: string fields terminate at the first nul, so anything after it is dropped."""
+    return bytes(ints).split(b'\x00', 1)[0].decode('ascii')
+
+
 # Converters for every representation a string-like array accepts.
 INPUT_CONVERTERS = [
     pytest.param(_to_bytes, id='bytes'),
     pytest.param(_to_str, id='str'),
     pytest.param(_to_list, id='list'),
+    pytest.param(_to_bytearray, id='bytearray'),
+    pytest.param(_to_memoryview, id='memoryview'),
 ]
 
-# Converters for the representations a numeric array rejects (a list is valid input, so it is excluded).
-STR_BYTES_CONVERTERS = [
+# Converters for the non-list representations a numeric array rejects (a list is valid input, so it is excluded).
+NON_LIST_CONVERTERS = [
     pytest.param(_to_bytes, id='bytes'),
     pytest.param(_to_str, id='str'),
+    pytest.param(_to_bytearray, id='bytearray'),
+    pytest.param(_to_memoryview, id='memoryview'),
 ]
 
 
@@ -114,6 +132,8 @@ STRING_VALUES = [
     pytest.param(list(b'AB12'), id='alphanumeric'),
     pytest.param(list(b'a' * ARRAY_LENGTH), id='max-len'),
     pytest.param(list(range(1, ARRAY_LENGTH + 1)), id='raw-bytes'),
+    pytest.param(list(b'A\x00B'), id='embedded-nul'),
+    pytest.param(list(b'a' * 10 + b'\x00' + b'b' * 53), id='max-len-embedded-nul'),
 ]
 
 FIXED_NUMERIC_VALUES = [
@@ -155,7 +175,7 @@ class TestStandardArray:
     @pytest.mark.parametrize('converter', INPUT_CONVERTERS)
     @pytest.mark.parametrize('field', _names(STRING_FIELDS))
     class TestStringArraySetters:
-        """Set %s-conversion arrays; in Python they're just strings, so fixed and variable behave the same."""
+        """Set %s-conversion arrays; in Python they're just strings, so fixed and variable behave the same. Values end at the first nul."""
 
         def test_setter(self, message_type: type, value: List[int], field: str, converter: Callable):
             # Arrange
@@ -163,13 +183,13 @@ class TestStandardArray:
             # Act
             setattr(m, field, converter(value))
             # Assert
-            assert getattr(m, field) == _to_str(value)
+            assert getattr(m, field) == _to_c_string(value)
 
         def test_constructor(self, message_type: type, value: List[int], field: str, converter: Callable):
             # Act
             m = message_type(**{field: converter(value)})
             # Assert
-            assert getattr(m, field) == _to_str(value)
+            assert getattr(m, field) == _to_c_string(value)
 
     @pytest.mark.parametrize('value', STRING_VALUES)
     @pytest.mark.parametrize('converter', INPUT_CONVERTERS)
@@ -213,6 +233,16 @@ class TestStandardArray:
             # Assert
             assert getattr(m, spec.name) == exp_value
 
+    @pytest.mark.parametrize('converter', INPUT_CONVERTERS)
+    @pytest.mark.parametrize('field', _names(VARIABLE_STRING_FIELDS))
+    def test_string_length_keeps_bytes_after_nul(self, message_type: type, field: str, converter: Callable):
+        # Arrange
+        m = message_type()
+        # Act
+        setattr(m, field, converter(list(b'A\x00B')))
+        # Assert
+        assert getattr(m, f'{field}_length') == 3
+
     @pytest.mark.parametrize('spec', _spec_params(FIXED_NUMERIC_FIELDS))
     def test_fixed_array_default_construction_is_zero_padded(self, message_type: type, spec: ArrayFieldSpec):
         # Act
@@ -255,10 +285,20 @@ class TestStandardArray:
             with pytest.raises(ValueError, match='Value exceeds maximum array size'):
                 setattr(m, field, converter(list(b'a' * OVERSIZE)))
 
-        @pytest.mark.parametrize('converter', STR_BYTES_CONVERTERS)
+        @pytest.mark.parametrize('fmt', ['b', 'H', 'i', 'd'])
+        @pytest.mark.parametrize('field', _names(STRING_FIELDS + PRINTABLE_FIELDS))
+        def test_non_uint8_memoryview_rejected(self, message_type: type, field: str, fmt: str):
+            # Arrange
+            m = message_type()
+            view = memoryview(bytes(8)).cast(fmt)
+            # Act / Assert
+            with pytest.raises(TypeError, match='contiguous 1D array of unsigned bytes'):
+                setattr(m, field, view)
+
+        @pytest.mark.parametrize('converter', NON_LIST_CONVERTERS)
         @pytest.mark.parametrize('field', _names(NUMERIC_FIELDS))
         class TestStringRejectedForNumericField:
-            """Numeric arrays reject str/bytes input (a list is valid), via both setter and constructor."""
+            """Numeric arrays reject str/bytes/bytearray/memoryview input (a list is valid), via both setter and constructor."""
 
             def test_setter(self, message_type: type, field: str, converter: Callable):
                 m = message_type()
