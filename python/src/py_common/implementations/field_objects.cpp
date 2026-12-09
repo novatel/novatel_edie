@@ -472,8 +472,10 @@ template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr
         std::string_view strVal;
         if (nb::isinstance<nb::str>(value_))
         {
-            const auto sValue = nb::cast<nb::str>(value_);
-            strVal = {sValue.c_str(), nb::len(sValue)};
+            Py_ssize_t byte_size = 0;
+            const char* data = PyUnicode_AsUTF8AndSize(value_.ptr(), &byte_size);
+            if (!data) { throw nb::python_error(); }
+            strVal = {data, static_cast<size_t>(byte_size)};
         }
         else
         {
