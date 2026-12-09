@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <variant>
 
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/bind_vector.h>
 #include <nanobind/stl/list.h>
 #include <nanobind/stl/string.h>
@@ -464,12 +465,30 @@ template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr
     if (arrFieldDef_ == nullptr) { throw nb::type_error("Array field metadata is missing."); }
 
     size_t i = 0;
-    if (nb::isinstance<nb::str>(value_) || nb::isinstance<nb::bytes>(value_))
+    if (nb::isinstance<nb::str>(value_) || nb::isinstance<nb::bytes>(value_) ||
+        nb::isinstance<nb::bytearray>(value_) || nb::isinstance<nb::memoryview>(value_))
     {
         if (arrFieldDef_->isCsv) { throw nb::type_error("String value is not valid for a non-string array."); }
         std::string_view strVal;
-        if (nb::isinstance<nb::str>(value_)) { strVal = nb::cast<nb::str>(value_).c_str(); }
-        else { strVal = nb::cast<nb::bytes>(value_).c_str(); }
+        if (nb::isinstance<nb::str>(value_))
+        {
+            const auto sValue = nb::cast<nb::str>(value_);
+            strVal = {sValue.c_str(), nb::len(sValue)};
+        }
+        else
+        {
+            try
+            {
+                // Following cast accepts any contiguous 1D array of uint8_t (bytes) - anything else will throw nb::cast_error
+                const auto bValue = nb::cast<nb::ndarray<const uint8_t, nb::ndim<1>, nb::c_contig>>(value_);
+                strVal = {reinterpret_cast<const char*>(bValue.data()), bValue.size()};
+            }
+            catch (const nb::cast_error&)
+            {
+                throw nb::type_error("Value cannot be converted to a contiguous 1D array of unsigned bytes.");
+            }
+        }
+
         if (strVal.size() > arrFieldDef_->arrayLength) { throw nb::value_error("Value exceeds maximum array size."); }
         set_field_value<Fixed>(arrFieldDef_->index, reinterpret_cast<const unsigned char*>(strVal.data()), strVal.size());
         i = strVal.size();
@@ -488,7 +507,7 @@ template <bool Fixed> void PyField::set_regular_array(const ArrayField::ConstPtr
             });
         }
     }
-    else { throw nb::attribute_error("Value cannot be converted to a fixed length array."); }
+    else { throw nb::type_error("Value cannot be converted to an array."); }
     if constexpr (Fixed)
     {
         if (arrFieldDef_->arrayLength > i)
