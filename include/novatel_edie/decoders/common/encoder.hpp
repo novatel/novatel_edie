@@ -323,10 +323,10 @@ template <typename Derived> class EncoderBase
         // Fast path: all-fixed message — single memcpy of the fixedFields blob
         if (stInterMessage_.GetVarFields().empty())
         {
-            if (stInterMessage_.GetFixedFields().size() > uiBytesLeft_) { return false; }
-            std::memcpy(*ppucOutBuf_, stInterMessage_.GetFixedFields().data(), stInterMessage_.GetFixedFields().size());
-            *ppucOutBuf_ += stInterMessage_.GetFixedFields().size();
-            uiBytesLeft_ -= static_cast<uint32_t>(stInterMessage_.GetFixedFields().size());
+            if (stInterMessage_.GetFixedFieldsSize() > uiBytesLeft_) { return false; }
+            std::memcpy(*ppucOutBuf_, stInterMessage_.GetFixedFieldsData(), stInterMessage_.GetFixedFieldsSize());
+            *ppucOutBuf_ += stInterMessage_.GetFixedFieldsSize();
+            uiBytesLeft_ -= static_cast<uint32_t>(stInterMessage_.GetFixedFieldsSize());
             return true;
         }
 

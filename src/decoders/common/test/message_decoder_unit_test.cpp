@@ -752,13 +752,13 @@ TEST_F(MessageDecoderTypesTest, ASCII_SIGNED_CONVERSION_SIZED_BY_DATA_TYPE)
 
 TEST(MessageDecoderContainerTypesTest, FixedFieldRegionSimpleFieldRoundTripAndBounds)
 {
-    FixedFieldRegion fields(sizeof(uint32_t));
+    detail::FixedFieldRegion fields(sizeof(uint32_t));
     BaseField simpleField("simple", FIELD_TYPE::SIMPLE, "%u", DATA_TYPE::UINT);
     simpleField.index = 0;
 
     const uint32_t inValue = 0xAABBCCDDU;
     fields.SetFieldValue(simpleField, inValue);
-    EXPECT_EQ(LoadFixedField<uint32_t>(fields, simpleField), inValue);
+    EXPECT_EQ(detail::LoadFixedField<uint32_t>(fields, simpleField), inValue);
 
     EXPECT_THROW(fields.SetFieldValue(simpleField, uint64_t{1}), std::runtime_error);
     simpleField.index = sizeof(uint16_t);
@@ -770,14 +770,14 @@ TEST(MessageDecoderContainerTypesTest, FixedFieldRegionViewReadsBorrowedBytes)
     const uint32_t borrowed[2] = {0x11111111U, 0x22222222U};
     const auto* bytes = reinterpret_cast<const std::byte*>(borrowed);
 
-    const FixedFieldRegion view = FixedFieldRegion::View(bytes, sizeof(borrowed));
+    const detail::FixedFieldRegion view = detail::FixedFieldRegion::View(bytes, sizeof(borrowed));
     EXPECT_TRUE(view.IsView());
     EXPECT_EQ(view.size(), sizeof(borrowed));
     EXPECT_EQ(view.data(), bytes);
     EXPECT_EQ(view.Load<uint32_t>(sizeof(uint32_t)), borrowed[1]);
 
     // A copy owns its bytes rather than aliasing the viewed memory
-    const FixedFieldRegion copy(view);
+    const detail::FixedFieldRegion copy(view);
     EXPECT_FALSE(copy.IsView());
     EXPECT_NE(copy.data(), bytes);
     EXPECT_EQ(copy.size(), sizeof(borrowed));
@@ -789,34 +789,34 @@ TEST(MessageDecoderContainerTypesTest, FixedFieldRegionMoveKeepsBytesAndEmptiesS
     BaseField simpleField("simple", FIELD_TYPE::SIMPLE, "%u", DATA_TYPE::UINT);
     simpleField.index = 0;
 
-    FixedFieldRegion owned(sizeof(uint32_t));
+    detail::FixedFieldRegion owned(sizeof(uint32_t));
     owned.SetFieldValue(simpleField, 0xAABBCCDDU);
 
-    FixedFieldRegion movedTo(std::move(owned));
+    detail::FixedFieldRegion movedTo(std::move(owned));
     EXPECT_FALSE(movedTo.IsView());
     EXPECT_EQ(movedTo.size(), sizeof(uint32_t));
-    EXPECT_EQ(LoadFixedField<uint32_t>(movedTo, simpleField), 0xAABBCCDDU);
+    EXPECT_EQ(detail::LoadFixedField<uint32_t>(movedTo, simpleField), 0xAABBCCDDU);
     EXPECT_EQ(owned.size(), 0U); // NOLINT(bugprone-use-after-move): a moved-from region is empty
     EXPECT_FALSE(owned.IsView());
 
     // Moving a view hands over the borrowed memory without taking ownership
     const uint32_t borrowed = 0x01020304U;
-    FixedFieldRegion view = FixedFieldRegion::View(reinterpret_cast<const std::byte*>(&borrowed), sizeof(borrowed));
-    FixedFieldRegion movedView;
+    detail::FixedFieldRegion view = detail::FixedFieldRegion::View(reinterpret_cast<const std::byte*>(&borrowed), sizeof(borrowed));
+    detail::FixedFieldRegion movedView;
     movedView = std::move(view);
     EXPECT_TRUE(movedView.IsView());
-    EXPECT_EQ(LoadFixedField<uint32_t>(movedView, simpleField), borrowed);
+    EXPECT_EQ(detail::LoadFixedField<uint32_t>(movedView, simpleField), borrowed);
     EXPECT_EQ(view.size(), 0U); // NOLINT(bugprone-use-after-move)
 
     // Assigning an owned region over a view makes the target own its bytes again
     movedView = std::move(movedTo);
     EXPECT_FALSE(movedView.IsView());
-    EXPECT_EQ(LoadFixedField<uint32_t>(movedView, simpleField), 0xAABBCCDDU);
+    EXPECT_EQ(detail::LoadFixedField<uint32_t>(movedView, simpleField), 0xAABBCCDDU);
 }
 
 TEST(MessageDecoderContainerTypesTest, FixedFieldRegionResizeKeepsReadsInSync)
 {
-    FixedFieldRegion fields;
+    detail::FixedFieldRegion fields;
     EXPECT_EQ(fields.size(), 0U);
 
     fields.resize(sizeof(uint32_t));
@@ -829,22 +829,22 @@ TEST(MessageDecoderContainerTypesTest, FixedFieldRegionResizeKeepsReadsInSync)
     fields.SetFieldValue(simpleField, 7U);
     fields.resize(1024 * sizeof(uint32_t));
     EXPECT_EQ(fields.size(), 1024 * sizeof(uint32_t));
-    EXPECT_EQ(LoadFixedField<uint32_t>(fields, simpleField), 7U);
+    EXPECT_EQ(detail::LoadFixedField<uint32_t>(fields, simpleField), 7U);
 }
 
 TEST(MessageDecoderContainerTypesTest, FixedFieldRegionArrayElementAccess)
 {
-    FixedFieldRegion fields(3 * sizeof(uint32_t));
+    detail::FixedFieldRegion fields(3 * sizeof(uint32_t));
     ArrayField arrayField("arr", FIELD_TYPE::FIXED_LENGTH_ARRAY, "%u", DATA_TYPE::UINT, 3);
     arrayField.index = 0;
 
     const uint32_t values[3] = {10U, 20U, 30U};
     fields.SetFieldValue(arrayField, std::vector<uint32_t>(values, values + 3));
 
-    EXPECT_EQ(LoadFixedFieldElement<uint32_t>(fields, 0, arrayField), values[0]);
-    EXPECT_EQ(LoadFixedFieldElement<uint32_t>(fields, 1, arrayField), values[1]);
-    EXPECT_EQ(LoadFixedFieldElement<uint32_t>(fields, 2, arrayField), values[2]);
-    EXPECT_THROW((void)LoadFixedFieldElement<uint32_t>(fields, 3, arrayField), std::runtime_error);
+    EXPECT_EQ(detail::LoadFixedFieldElement<uint32_t>(fields, 0, arrayField), values[0]);
+    EXPECT_EQ(detail::LoadFixedFieldElement<uint32_t>(fields, 1, arrayField), values[1]);
+    EXPECT_EQ(detail::LoadFixedFieldElement<uint32_t>(fields, 2, arrayField), values[2]);
+    EXPECT_THROW((void)detail::LoadFixedFieldElement<uint32_t>(fields, 3, arrayField), std::runtime_error);
 }
 
 TEST(MessageDecoderContainerTypesTest, FixedStorageRequiresValidSchemaAndWholeRecords)
@@ -1242,8 +1242,8 @@ TEST(MessageDecoderContainerTypesTest, IteratedRecordsProvideFieldInfoForBothSto
     CompositeField record(fieldInfo);
     record.SetFieldValue(*valueField, 7U);
     FieldArray arrays[] = {FieldArray({record}, fieldInfo),
-                           FieldArray(std::vector<std::byte>(record.GetFixedFields().data(),
-                                                             record.GetFixedFields().data() + fieldInfo->fixedFieldBytes),
+                           FieldArray(std::vector<std::byte>(record.GetFixedFieldsData(),
+                                                             record.GetFixedFieldsData() + fieldInfo->fixedFieldBytes),
                                       fieldInfo)};
     for (auto& array : arrays)
     {
@@ -1265,9 +1265,8 @@ class BothStorageFieldArrayTest : public ::testing::Test
     {
         CompositeField record(fieldInfo);
         record.SetFieldValue(*valueField, 7U);
-        const auto& bytes = record.GetFixedFields();
         arrays.emplace_back(std::vector<CompositeField>{record}, fieldInfo);
-        arrays.emplace_back(std::vector<std::byte>(bytes.data(), bytes.data() + bytes.size()), fieldInfo);
+        arrays.emplace_back(std::vector<std::byte>(record.GetFixedFieldsData(), record.GetFixedFieldsData() + record.GetFixedFieldsSize()), fieldInfo);
     }
 };
 
@@ -1286,7 +1285,7 @@ TEST(MessageDecoderContainerTypesTest, FixedStorageIteratorBuildsExpectedMessage
     auto f1 = std::make_shared<BaseField>("i16", FIELD_TYPE::SIMPLE, "%hd", DATA_TYPE::SHORT);
 
     const auto fieldInfo = BuildFieldInfo({f0, f1});
-    FixedFieldRegion fieldArray(2 * fieldInfo->fixedFieldBytes);
+    detail::FixedFieldRegion fieldArray(2 * fieldInfo->fixedFieldBytes);
 
     fieldArray.SetFieldValue<uint32_t>(*f0, 11U);
     fieldArray.SetFieldValue<int16_t>(*f1, static_cast<int16_t>(-7));
@@ -1311,7 +1310,7 @@ TEST(MessageDecoderContainerTypesTest, FixedStorageIteratorFind)
     auto f1 = std::make_shared<BaseField>("i16", FIELD_TYPE::SIMPLE, "%hd", DATA_TYPE::SHORT);
 
     const auto fieldInfo = BuildFieldInfo({f0, f1});
-    FixedFieldRegion fieldArray(3 * fieldInfo->fixedFieldBytes);
+    detail::FixedFieldRegion fieldArray(3 * fieldInfo->fixedFieldBytes);
 
     fieldArray.SetFieldValue<uint32_t>(*f0, 11U);
     fieldArray.SetFieldValue<int16_t>(*f1, static_cast<int16_t>(-7));
@@ -1533,7 +1532,7 @@ TEST(MessageDecoderContainerTypesTest, FixedStorageRecordViewGetFieldValueByName
     auto f1 = std::make_shared<ArrayField>("arr", FIELD_TYPE::FIXED_LENGTH_ARRAY, "%s", DATA_TYPE::UCHAR, 7);
     const auto fieldInfo = BuildFieldInfo({f0, f1});
 
-    FixedFieldRegion fields(2 * fieldInfo->fixedFieldBytes);
+    detail::FixedFieldRegion fields(2 * fieldInfo->fixedFieldBytes);
     fields.SetFieldValue(*f0, 10U);
     fields.SetFieldValue(*f1, std::string("ten"));
     fields.SetFieldValue(*f0, 20U, fieldInfo->fixedFieldBytes);

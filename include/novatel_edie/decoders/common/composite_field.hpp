@@ -1,4 +1,4 @@
-﻿// ===============================================================================
+// ===============================================================================
 // |                                                                             |
 // |  COPYRIGHT NovAtel Inc, 2022. All rights reserved.                          |
 // |                                                                             |
@@ -133,113 +133,7 @@ template <typename T> class TypedBuffer
     const_iterator end() const { return const_iterator(dataptr, sz); }
 };
 
-// ---------------------------------------------------------------------------
-//! \brief A visitor that calls the given function with a type tag corresponding
-//!     to the data type of the given BaseField.
-//!
-//! \details This function is useful for performing type-specific operations on
-//!     fields without knowing their types at compile time and without wrapping
-//!     the field values in a variant.
-//!
-//! \param[in] fd_ The BaseField whose data type is to be visited.
-//! \param[in] visitor The function to call with the type tag.
-// ---------------------------------------------------------------------------
-template <typename Fn> inline void SimpleTypeVisitor(const BaseField& fd_, Fn&& visitor)
-{
-    if (fd_.type == FIELD_TYPE::ENUM)
-    {
-        switch (fd_.dataType.length)
-        {
-        case 1: visitor(int8_t{}); break;
-        case 2: visitor(int16_t{}); break;
-        case 4: visitor(int32_t{}); break;
-        default: throw std::runtime_error("SimpleTypeVisitor(): unsupported enum width");
-        }
-        return;
-    }
-
-    switch (fd_.dataType.name)
-    {
-    case DATA_TYPE::BOOL: visitor(bool{}); break;
-    case DATA_TYPE::CHAR: visitor(int8_t{}); break;
-    case DATA_TYPE::HEXBYTE: [[fallthrough]];
-    case DATA_TYPE::UCHAR: visitor(uint8_t{}); break;
-    case DATA_TYPE::SHORT: visitor(int16_t{}); break;
-    case DATA_TYPE::USHORT: visitor(uint16_t{}); break;
-    case DATA_TYPE::LONG: [[fallthrough]];
-    case DATA_TYPE::INT: visitor(int32_t{}); break;
-    case DATA_TYPE::SATELLITEID: [[fallthrough]];
-    case DATA_TYPE::ULONG: [[fallthrough]];
-    case DATA_TYPE::UINT: visitor(uint32_t{}); break;
-    case DATA_TYPE::LONGLONG: visitor(int64_t{}); break;
-    case DATA_TYPE::ULONGLONG: visitor(uint64_t{}); break;
-    case DATA_TYPE::FLOAT: visitor(float{}); break;
-    case DATA_TYPE::DOUBLE: visitor(double{}); break;
-    default: throw std::runtime_error("SimpleTypeVisitor(): unknown or unsupported data type");
-    }
-}
-
-// ---------------------------------------------------------------------------
-//! \brief Convert a value to the type a simple or enum field decodes to.
-//! \details Integers must be in range of the field's type, and a BOOL only
-//!     takes a bool or an integer of 0 or 1. A floating point value only fits a
-//!     floating point type.
-//!
-//! \param[in] fd_ The BaseField whose type to convert to.
-//! \param[in] value_ The value to convert.
-//! \return The converted value, or nullopt if the field has no simple data type
-//!     or the value doesn't fit it.
-// ---------------------------------------------------------------------------
-inline std::optional<SimpleValueVariant> ConvertToFieldType(const BaseField& fd_, const SimpleValueVariant& value_)
-{
-    if (fd_.type == FIELD_TYPE::ENUM)
-    {
-        if (fd_.dataType.length != 1 && fd_.dataType.length != 2 && fd_.dataType.length != 4) { return std::nullopt; }
-    }
-    else if (fd_.dataType.name == DATA_TYPE::UNKNOWN) { return std::nullopt; }
-
-    std::optional<SimpleValueVariant> converted;
-    SimpleTypeVisitor(fd_, [&](auto tag_) {
-        using T = decltype(tag_);
-        std::visit(
-            [&](const auto v_) {
-                using V = std::decay_t<decltype(v_)>;
-                if constexpr (std::is_same_v<T, bool>)
-                {
-                    if constexpr (std::is_same_v<V, bool>) { converted = v_; }
-                    else if constexpr (std::is_integral_v<V>)
-                    {
-                        if (v_ == 0 || v_ == 1) { converted = v_ == 1; }
-                    }
-                }
-                else if constexpr (std::is_floating_point_v<T>)
-                {
-                    if constexpr (!std::is_same_v<V, bool>) { converted = static_cast<T>(v_); }
-                }
-                else if constexpr (std::is_integral_v<V> && !std::is_same_v<V, bool>)
-                {
-                    // Compare as 64-bit values so that mixing signed and unsigned types can't wrap
-                    if constexpr (std::is_signed_v<V>)
-                    {
-                        if (v_ < 0)
-                        {
-                            if constexpr (std::is_signed_v<T>)
-                            {
-                                if (static_cast<int64_t>(v_) >= static_cast<int64_t>(std::numeric_limits<T>::min()))
-                                {
-                                    converted = static_cast<T>(v_);
-                                }
-                            }
-                            return;
-                        }
-                    }
-                    if (static_cast<uint64_t>(v_) <= static_cast<uint64_t>(std::numeric_limits<T>::max())) { converted = static_cast<T>(v_); }
-                }
-            },
-            value_);
-    });
-    return converted;
-}
+namespace detail {
 
 #ifndef NDEBUG
 // ---------------------------------------------------------------------------
@@ -559,6 +453,7 @@ template <typename T>
     default: throw std::runtime_error("LoadFixedField<T>(): unsupported field type for LoadFixedField");
     }
 }
+} // namespace detail
 
 // ---------------------------------------------------------------------------
 //! \class FieldArray
@@ -571,8 +466,6 @@ template <typename T>
 class FieldArray
 {
   public:
-    struct const_iterator;
-
     template <bool Mutable> class FieldArrayRecord
     {
         using FieldArrayPointer = std::conditional_t<Mutable, FieldArray*, const FieldArray*>;
@@ -583,7 +476,7 @@ class FieldArray
 
         FieldArrayRecord(FieldArrayPointer fieldArray_, size_t index_)
             : fieldArray(fieldArray_), index(index_),
-              rowOffset(std::holds_alternative<FixedFieldRegion>(fieldArray_->storage) ? index_ * fieldArray_->fieldInfo->fixedFieldBytes : 0)
+              rowOffset(std::holds_alternative<detail::FixedFieldRegion>(fieldArray_->storage) ? index_ * fieldArray_->fieldInfo->fixedFieldBytes : 0)
         {
         }
         friend class FieldArray;
@@ -611,26 +504,50 @@ class FieldArray
         template <bool Enabled = Mutable, std::enable_if_t<Enabled && Mutable, int> = 0> CompositeField ReplaceRecord(CompositeField record_) const;
     };
 
+    //! Iterates by-value record handles that borrow from the underlying FieldArray.
+    struct const_iterator
+    {
+        using value_type = FieldArrayRecord<false>;
+        using reference = value_type;
+        struct pointer
+        {
+            value_type record;
+            const value_type* operator->() const { return &record; }
+        };
+        using difference_type = std::ptrdiff_t;
+        using iterator_category = std::input_iterator_tag;
+
+        const FieldArray* fieldArray;
+        size_t index;
+        const_iterator(const FieldArray* fieldArray_, size_t index_) : fieldArray(fieldArray_), index(index_) {}
+
+        reference operator*() const { return {fieldArray, index}; }
+        pointer operator->() const { return {**this}; }
+
+        const_iterator& operator++()
+        {
+            ++index;
+            return *this;
+        }
+        const_iterator operator++(int) { return {fieldArray, index++}; }
+
+        bool operator==(const const_iterator& other) const { return fieldArray == other.fieldArray && index == other.index; }
+        bool operator!=(const const_iterator& other) const { return !(*this == other); }
+    };
+
     explicit FieldArray(std::vector<CompositeField> records_ = {}, FieldInfo::ConstPtr fieldInfo_ = nullptr)
         : storage(std::move(records_)), fieldInfo(std::move(fieldInfo_))
     {
     }
 
     //! Construct from the raw bytes of fixed-size records.
-    explicit FieldArray(std::vector<std::byte> bytes_, FieldInfo::ConstPtr fieldInfo_)
-        : storage(FixedFieldRegion(std::move(bytes_))), fieldInfo(std::move(fieldInfo_))
-    {
-        if (fieldInfo == nullptr || fieldInfo->varFieldCount > 0 || fieldInfo->fixedFieldBytes == 0)
-        {
-            throw std::runtime_error("FieldArray(): fixed storage requires field info with nonzero fixed field bytes and no variable fields");
-        }
-        if (std::get<FixedFieldRegion>(storage).size() % fieldInfo->fixedFieldBytes != 0)
-        {
-            throw std::runtime_error("FieldArray(): data size must be a multiple of fixed field bytes");
-        }
-    }
+    explicit FieldArray(std::vector<std::byte> bytes_, FieldInfo::ConstPtr fieldInfo_);
 
-    [[nodiscard]] size_t size() const;
+    [[nodiscard]] size_t size() const
+    {
+        if (const auto* fields = std::get_if<detail::FixedFieldRegion>(&storage)) { return fields->size() / fieldInfo->fixedFieldBytes; }
+        return std::get<CompositeFieldArray>(storage).size();
+    }
 
     [[nodiscard]] bool empty() const { return size() == 0; }
 
@@ -640,13 +557,13 @@ class FieldArray
 
     [[nodiscard]] FieldArrayRecord<false> operator[](size_t index_) const { return FieldArrayRecord<false>(this, CheckIndex(index_)); }
 
-    [[nodiscard]] const_iterator begin() const;
-    [[nodiscard]] const_iterator end() const;
+    [[nodiscard]] const_iterator begin() const { return {this, 0}; }
+    [[nodiscard]] const_iterator end() const { return {this, size()}; }
 
   private:
     using CompositeFieldArray = std::vector<CompositeField>;
 
-    std::variant<CompositeFieldArray, FixedFieldRegion> storage;
+    std::variant<CompositeFieldArray, detail::FixedFieldRegion> storage;
     FieldInfo::ConstPtr fieldInfo;
 
     template <typename T> void SetFieldValue(const BaseField& fieldDef_, size_t index_, T&& value_);
@@ -660,7 +577,7 @@ class FieldArray
     //! The records' bytes if they are stored contiguously, otherwise nullptr.
     [[nodiscard]] const std::byte* GetRawDataPointer() const
     {
-        const auto* fields = std::get_if<FixedFieldRegion>(&storage);
+        const auto* fields = std::get_if<detail::FixedFieldRegion>(&storage);
         return fields != nullptr ? fields->data() : nullptr;
     }
 
@@ -674,20 +591,6 @@ using FieldValueVariant =
                  std::vector<int32_t>, std::vector<int64_t>, std::vector<uint8_t>, std::vector<uint16_t>, std::vector<uint32_t>,
                  std::vector<uint64_t>, std::vector<float>, std::vector<double>, std::string, FieldArray>;
 
-//! Load a fixed field as a variant: a TypedBuffer view for a FIXED_LENGTH_ARRAY, otherwise a scalar.
-inline FieldValueVariant LoadVariant(const BaseField& fd_, const std::byte* fieldPtr_)
-{
-    const bool isArray = fd_.type == FIELD_TYPE::FIXED_LENGTH_ARRAY;
-    const size_t count = FixedElementCount(fd_);
-    FieldValueVariant result;
-    SimpleTypeVisitor(fd_, [&](auto tag_) {
-        using T = decltype(tag_);
-        if (isArray) { result = TypedBuffer<T>{fieldPtr_, count}; }
-        else { result = LoadValueFromBuffer<T>(fieldPtr_); }
-    });
-    return result;
-}
-
 // ---------------------------------------------------------------------------
 //! \class CompositeField
 //! \brief An object representing the body of a message, containing both
@@ -696,7 +599,7 @@ inline FieldValueVariant LoadVariant(const BaseField& fd_, const std::byte* fiel
 class CompositeField
 {
   private:
-    FixedFieldRegion fixedFields;
+    detail::FixedFieldRegion fixedFields;
     std::vector<FieldValueVariant> varFields;
     FieldInfo::ConstPtr fieldInfo;
 
@@ -735,6 +638,14 @@ class CompositeField
     CompositeField(size_t fixedFieldSize_, size_t varFieldCount_) : fixedFields(fixedFieldSize_), varFields(varFieldCount_) {}
 
     // ---------------------------------------------------------------------------
+    //! \brief Construct a CompositeField from a FieldInfo object, initializing each
+    //!     field with the default value of its type.
+    //!
+    //! \param[in] fieldInfo_ The FieldInfo object containing the message's fields
+    // ---------------------------------------------------------------------------
+    CompositeField(FieldInfo::ConstPtr fieldInfo_);
+
+    // ---------------------------------------------------------------------------
     //! \brief Create a read-only CompositeField that borrows an external fixed-field
     //!     byte slice without copying it.
     //!
@@ -750,41 +661,9 @@ class CompositeField
     [[nodiscard]] static CompositeField ViewFixedFields(const std::byte* data_, size_t size_, FieldInfo::ConstPtr fieldInfo_)
     {
         CompositeField view;
-        view.fixedFields = FixedFieldRegion::View(data_, size_);
+        view.fixedFields = detail::FixedFieldRegion::View(data_, size_);
         view.fieldInfo = std::move(fieldInfo_);
         return view;
-    }
-
-    // ---------------------------------------------------------------------------
-    //! \brief Construct a CompositeField from a FieldInfo object, initializing each
-    //!     field with the default value of its type.
-    //!
-    //! \param[in] fieldInfo_ The FieldInfo object containing the message's fields
-    // ---------------------------------------------------------------------------
-    CompositeField(FieldInfo::ConstPtr fieldInfo_) : fieldInfo(std::move(fieldInfo_))
-    {
-        if (!fieldInfo) { return; }
-
-        fixedFields.resize(fieldInfo->fixedFieldBytes); // Zero-initializes every fixed field
-        varFields.resize(fieldInfo->varFieldCount);
-        for (const auto& fieldDef : fieldInfo->messageOrderedFields)
-        {
-            switch (fieldDef->type)
-            {
-            case FIELD_TYPE::FIELD_ARRAY:
-                varFields[fieldDef->index] = FieldArray(std::vector<CompositeField>{}, static_cast<const FieldArrayField&>(*fieldDef).fieldInfo);
-                break;
-            case FIELD_TYPE::VARIABLE_LENGTH_ARRAY:
-                SimpleTypeVisitor(*fieldDef, [&](auto&& arg) {
-                    using ValueT = std::conditional_t<std::is_same_v<std::decay_t<decltype(arg)>, bool>, uint8_t, std::decay_t<decltype(arg)>>;
-                    varFields[fieldDef->index] = std::vector<ValueT>{};
-                });
-                break;
-            case FIELD_TYPE::RESPONSE_STR: [[fallthrough]];
-            case FIELD_TYPE::STRING: varFields[fieldDef->index] = std::string{}; break;
-            default: break;
-            }
-        }
     }
 
     // ---------------------------------------------------------------------------
@@ -802,9 +681,28 @@ class CompositeField
     // ---------------------------------------------------------------------------
     //! Getters for member variables
     // ---------------------------------------------------------------------------
-    const FixedFieldRegion& GetFixedFields() const { return fixedFields; }
     const std::vector<FieldValueVariant>& GetVarFields() const { return varFields; }
     const FieldInfo::ConstPtr& GetFieldInfo() const { return fieldInfo; }
+    const std::byte* GetFixedFieldsData() const { return fixedFields.data(); }
+    size_t GetFixedFieldsSize() const { return fixedFields.size(); }
+
+    // ---------------------------------------------------------------------------
+    //! \brief Get the byte size of a field.
+    //!
+    //! \param[in] field_ The field definition.
+    //! \return The size in bytes of the field's data.
+    //! \throws std::runtime_error on invalid index or type mismatch.
+    // ---------------------------------------------------------------------------
+    size_t GetFieldByteSize(const BaseField& field_) const;
+
+    // ---------------------------------------------------------------------------
+    //! \brief Get the number of subfields in a field.
+    //!
+    //! \param[in] field_ The field definition.
+    //! \return The number of subfields in the field.
+    //! \throws std::runtime_error on invalid index or type mismatch.
+    // ---------------------------------------------------------------------------
+    size_t GetFieldSize(const BaseField& field_) const;
 
     // ---------------------------------------------------------------------------
     //! \brief Get a field value as a specific type.
@@ -824,10 +722,10 @@ class CompositeField
         switch (field_.type)
         {
         case FIELD_TYPE::FIXED_LENGTH_ARRAY:
-            if constexpr (is_specialization_of_v<T, TypedBuffer>) { return LoadFixedField<T>(fixedFields, field_); }
+            if constexpr (is_specialization_of_v<T, TypedBuffer>) { return detail::LoadFixedField<T>(fixedFields, field_); }
             else if constexpr (std::is_trivially_copyable_v<T> && !std::is_same_v<T, FieldArray>)
             {
-                return LoadFixedFieldElement<T>(fixedFields, elementIndex_, field_);
+                return detail::LoadFixedFieldElement<T>(fixedFields, elementIndex_, field_);
             }
             else { throw std::runtime_error("GetFieldValue<T>(): incorrect type given for FIXED_LENGTH_ARRAY"); }
         case FIELD_TYPE::VARIABLE_LENGTH_ARRAY:
@@ -853,7 +751,7 @@ class CompositeField
         default:
             if constexpr (std::is_trivially_copyable_v<T> && !std::is_same_v<T, FieldArray> && !is_specialization_of_v<T, TypedBuffer>)
             {
-                return LoadScalarField<T>(fixedFields, field_);
+                return detail::LoadScalarField<T>(fixedFields, field_);
             }
             else { throw std::runtime_error("GetFieldValue<T>(): incorrect type T for given FIELD_TYPE"); }
         }
@@ -877,58 +775,7 @@ class CompositeField
     //! \param[in] field_ The definition of the field to retrieve.
     //! \return A FieldValueVariant containing the field value.
     // ---------------------------------------------------------------------------
-    FieldValueVariant GetFieldValueVariant(const BaseField& field_) const
-    {
-        switch (field_.type)
-        {
-        case FIELD_TYPE::VARIABLE_LENGTH_ARRAY: [[fallthrough]];
-        case FIELD_TYPE::STRING: [[fallthrough]];
-        case FIELD_TYPE::FIELD_ARRAY: [[fallthrough]];
-        case FIELD_TYPE::RESPONSE_STR: return varFields.at(field_.index);
-        default: return LoadVariant(field_, fixedFields.data() + field_.index);
-        }
-    }
-
-    // ---------------------------------------------------------------------------
-    //! \brief Get the byte size of a field.
-    //!
-    //! \param[in] field_ The field definition.
-    //! \return The size in bytes of the field's data.
-    //! \throws std::runtime_error on invalid index or type mismatch.
-    // ---------------------------------------------------------------------------
-    size_t GetFieldByteSize(const BaseField& field_) const;
-
-    // ---------------------------------------------------------------------------
-    //! \brief Get the number of subfields in a field.
-    //!
-    //! \param[in] field_ The field definition.
-    //! \return The number of subfields in the field.
-    //! \throws std::runtime_error on invalid index or type mismatch.
-    // ---------------------------------------------------------------------------
-    size_t GetFieldSize(const BaseField& field_) const
-    {
-        switch (field_.type)
-        {
-        case FIELD_TYPE::FIXED_LENGTH_ARRAY: return FixedElementCount(field_);
-        case FIELD_TYPE::VARIABLE_LENGTH_ARRAY: [[fallthrough]];
-        case FIELD_TYPE::FIELD_ARRAY: [[fallthrough]];
-        case FIELD_TYPE::STRING: [[fallthrough]];
-        case FIELD_TYPE::RESPONSE_STR:
-            if (field_.index >= varFields.size()) { throw std::runtime_error("GetFieldSize(): var field index out of range"); }
-
-            return std::visit(
-                [](const auto& value) -> size_t {
-                    using T = std::decay_t<decltype(value)>;
-                    if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, FieldArray> || is_specialization_of_v<T, std::vector>)
-                    {
-                        return value.size();
-                    }
-                    else { throw std::runtime_error("GetFieldSize(): scalar values are not valid var field payloads"); }
-                },
-                varFields[field_.index]);
-        default: return 1;
-        }
-    }
+    FieldValueVariant GetFieldValueVariant(const BaseField& field_) const;
 
     // ---------------------------------------------------------------------------
     //! \brief Set the field info used by this message body.
@@ -940,11 +787,7 @@ class CompositeField
     //!
     //! \param[in] fieldInfo_ The field info pointer.
     // ---------------------------------------------------------------------------
-    void SetFieldInfo(FieldInfo::ConstPtr fieldInfo_)
-    {
-        fieldInfo = std::move(fieldInfo_);
-        if (fieldInfo) { resize(fieldInfo->fixedFieldBytes, fieldInfo->varFieldCount); }
-    }
+    void SetFieldInfo(FieldInfo::ConstPtr fieldInfo_);
 
     // ---------------------------------------------------------------------------
     //! \brief Set the field info from a message definition and optional CRC.
@@ -952,28 +795,14 @@ class CompositeField
     //! \param[in] definition_ The message definition pointer.
     //! \param[in] defCrc_ Optional CRC of the definition. Defaults to nullopt.
     // ---------------------------------------------------------------------------
-    void SetFieldInfo(const MessageDefinition::ConstPtr& definition_, const std::optional<uint32_t>& defCrc_ = std::nullopt)
-    {
-        if (definition_ == nullptr)
-        {
-            fieldInfo.reset();
-            return;
-        }
+    void SetFieldInfo(const MessageDefinition::ConstPtr& definition_, const std::optional<uint32_t>& defCrc_ = std::nullopt);
 
-        if (defCrc_.has_value())
-        {
-            const auto it = definition_->fieldInfo.find(defCrc_.value());
-            if (it != definition_->fieldInfo.end())
-            {
-                SetFieldInfo(it->second);
-                return;
-            }
-        }
-
-        const auto it = definition_->fieldInfo.find(definition_->latestMessageCrc);
-        SetFieldInfo(it != definition_->fieldInfo.end() ? it->second : nullptr);
-    }
-
+    // ---------------------------------------------------------------------------
+    //! \brief Copy a sequence of bytes to the fixed region.
+    //!
+    //! \param[in] data_ A pointer to the sequence of bytes to copy.
+    //! \param[in] size_ The number of bytes to copy.
+    // ---------------------------------------------------------------------------
     void SetFixedData(const std::byte* data_, size_t size_) { fixedFields.SetData(0, data_, size_); }
 
     // ---------------------------------------------------------------------------
@@ -1023,7 +852,7 @@ class CompositeField
             else { throw std::runtime_error("SetFieldValue<T>(): incorrect type given for FIELD_ARRAY"); }
             break;
         default: // Fixed fields, including FIXED_LENGTH_ARRAY; fixedFields checks that the value suits the field
-            if constexpr (is_fixed_field_value_v<ValueT>) { fixedFields.SetFieldValue(fieldDef_, value_); }
+            if constexpr (detail::is_fixed_field_value_v<ValueT>) { fixedFields.SetFieldValue(fieldDef_, value_); }
             else { throw std::runtime_error("SetFieldValue<T>(): incorrect type given for a fixed field"); }
         }
     }
@@ -1176,50 +1005,10 @@ class CompositeField
     }
 };
 
-inline size_t FieldArray::size() const
-{
-    if (const auto* fields = std::get_if<FixedFieldRegion>(&storage)) { return fields->size() / fieldInfo->fixedFieldBytes; }
-    return std::get<CompositeFieldArray>(storage).size();
-}
-
-//! Iterates by-value record handles that borrow from the underlying FieldArray.
-struct FieldArray::const_iterator
-{
-    using value_type = FieldArrayRecord<false>;
-    using reference = value_type;
-    struct pointer
-    {
-        value_type record;
-        const value_type* operator->() const { return &record; }
-    };
-    using difference_type = std::ptrdiff_t;
-    using iterator_category = std::input_iterator_tag;
-
-    const FieldArray* fieldArray;
-    size_t index;
-    const_iterator(const FieldArray* fieldArray_, size_t index_) : fieldArray(fieldArray_), index(index_) {}
-
-    reference operator*() const { return {fieldArray, index}; }
-    pointer operator->() const { return {**this}; }
-
-    const_iterator& operator++()
-    {
-        ++index;
-        return *this;
-    }
-    const_iterator operator++(int) { return {fieldArray, index++}; }
-
-    bool operator==(const const_iterator& other) const { return fieldArray == other.fieldArray && index == other.index; }
-    bool operator!=(const const_iterator& other) const { return !(*this == other); }
-};
-
-inline FieldArray::const_iterator FieldArray::begin() const { return {this, 0}; }
-inline FieldArray::const_iterator FieldArray::end() const { return {this, size()}; }
-
 template <bool Mutable> template <typename Fn> decltype(auto) FieldArray::FieldArrayRecord<Mutable>::WithFields(Fn&& fn_) const
 {
     if (const auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::forward<Fn>(fn_)((*records)[index]); }
-    const auto& bytes = std::get<FixedFieldRegion>(fieldArray->storage);
+    const auto& bytes = std::get<detail::FixedFieldRegion>(fieldArray->storage);
     const size_t recordBytes = fieldArray->fieldInfo->fixedFieldBytes;
     const auto view = CompositeField::ViewFixedFields(bytes.data() + index * recordBytes, recordBytes, fieldArray->fieldInfo);
     return std::forward<Fn>(fn_)(view);
@@ -1235,8 +1024,8 @@ inline FieldValueResult<T> FieldArray::FieldArrayRecord<Mutable>::GetFieldValue(
     }
     if constexpr (std::is_trivially_copyable_v<T>) // Contiguous records only hold fixed fields
     {
-        const auto& bytes = std::get<FixedFieldRegion>(fieldArray->storage);
-        return LoadFixedField<T>(bytes, field_, elementIndex_, rowOffset);
+        const auto& bytes = std::get<detail::FixedFieldRegion>(fieldArray->storage);
+        return detail::LoadFixedField<T>(bytes, field_, elementIndex_, rowOffset);
     }
     else { throw std::runtime_error("GetFieldValue<T>(): contiguous records only hold fixed fields"); }
 }
@@ -1256,51 +1045,6 @@ template <bool Mutable> decltype(auto) FieldArray::FieldArrayRecord<Mutable>::Ge
     return WithFields([&](const CompositeField& fields) -> FieldValueVariant { return fields.GetFieldValueVariant(field_); });
 }
 
-// Defined here because it iterates FieldArray records
-inline size_t CompositeField::GetFieldByteSize(const BaseField& field_) const
-{
-    switch (field_.type)
-    {
-    case FIELD_TYPE::FIXED_LENGTH_ARRAY: return FixedElementCount(field_) * field_.dataType.length;
-    case FIELD_TYPE::VARIABLE_LENGTH_ARRAY: [[fallthrough]];
-    case FIELD_TYPE::FIELD_ARRAY: [[fallthrough]];
-    case FIELD_TYPE::STRING: [[fallthrough]];
-    case FIELD_TYPE::RESPONSE_STR:
-        if (field_.index >= varFields.size()) { throw std::runtime_error("GetFieldByteSize(): var field index out of range"); }
-
-        return std::visit(
-            [&field_](const auto& value) -> size_t {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::vector<std::byte>>) { return value.size(); }
-                else if constexpr (std::is_same_v<T, FieldArray>)
-                {
-                    const auto* fieldArrayField = dynamic_cast<const FieldArrayField*>(&field_);
-                    if (fieldArrayField == nullptr) { throw std::runtime_error("GetFieldByteSize(): missing field array metadata"); }
-                    if (fieldArrayField->fieldInfo->varFieldCount == 0) { return fieldArrayField->fieldInfo->fixedFieldBytes * value.size(); }
-                    size_t byteSize = 0;
-                    for (const auto& record : value)
-                    {
-                        record.WithFields([&](const CompositeField& fields) {
-                            for (const auto& field : fieldArrayField->fieldInfo->messageOrderedFields)
-                            {
-                                byteSize += fields.GetFieldByteSize(*field);
-                            }
-                        });
-                    }
-                    return byteSize;
-                }
-                else if constexpr (std::is_arithmetic_v<T>)
-                {
-                    throw std::runtime_error("GetFieldByteSize(): scalar values are not valid var field payloads");
-                }
-                else if constexpr (is_specialization_of_v<T, std::vector>) { return sizeof(typename T::value_type) * value.size(); }
-                else { throw std::runtime_error("GetFieldByteSize(): unsupported var field payload type"); }
-            },
-            varFields[field_.index]);
-    default: return field_.dataType.length;
-    }
-}
-
 template <typename T> void FieldArray::SetFieldValue(const BaseField& fieldDef_, size_t index_, T&& value_)
 {
     if (auto* records = std::get_if<CompositeFieldArray>(&storage))
@@ -1313,9 +1057,9 @@ template <typename T> void FieldArray::SetFieldValue(const BaseField& fieldDef_,
     if (fieldDef_.type == FIELD_TYPE::FIXED_LENGTH_ARRAY || fieldDef_.type == FIELD_TYPE::SIMPLE || fieldDef_.type == FIELD_TYPE::ENUM ||
         fieldDef_.type == FIELD_TYPE::RESPONSE_ID)
     {
-        if constexpr (is_fixed_field_value_v<ValueT>)
+        if constexpr (detail::is_fixed_field_value_v<ValueT>)
         {
-            std::get<FixedFieldRegion>(storage).SetFieldValue(fieldDef_, value_, index_ * fieldInfo->fixedFieldBytes);
+            std::get<detail::FixedFieldRegion>(storage).SetFieldValue(fieldDef_, value_, index_ * fieldInfo->fixedFieldBytes);
             return;
         }
     }
@@ -1329,15 +1073,15 @@ CompositeField FieldArray::FieldArrayRecord<Mutable>::ReplaceRecord(CompositeFie
     // record_ is taken by value, so it is safe to replace a record with itself
     if (auto* records = std::get_if<CompositeFieldArray>(&fieldArray->storage)) { return std::exchange((*records)[index], std::move(record_)); }
 
-    auto& fields = std::get<FixedFieldRegion>(fieldArray->storage);
+    auto& fields = std::get<detail::FixedFieldRegion>(fieldArray->storage);
     const size_t recordBytes = fieldArray->fieldInfo->fixedFieldBytes;
-    if (!record_.GetVarFields().empty() || record_.GetFixedFields().size() != recordBytes)
+    if (!record_.GetVarFields().empty() || record_.GetFixedFieldsSize() != recordBytes)
     {
         throw std::runtime_error("FieldArray::ReplaceRecord(): record must have exactly the array's fixed fields and no variable-length fields");
     }
     CompositeField previous(fieldArray->fieldInfo);
     previous.SetFixedData(fields.data() + rowOffset, recordBytes);
-    fields.SetData(rowOffset, record_.GetFixedFields().data(), recordBytes);
+    fields.SetData(rowOffset, record_.GetFixedFieldsData(), recordBytes);
     return previous;
 }
 
