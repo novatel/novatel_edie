@@ -45,12 +45,12 @@ jobs:
 
       - name: Build main branch
         run: |
-          cmake -S main -B main/build-main -DCMAKE_BUILD_TYPE=Release -G Ninja -DBUILD_BENCHMARKS=ON -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
+          cmake -S main -B main/build-main -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-falign-functions=64" -G Ninja -DBUILD_BENCHMARKS=ON -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
           cmake --build main/build-main --parallel --config Release
 
       - name: Build current branch
         run: |
-          cmake -S . -B build-current -DCMAKE_BUILD_TYPE=Release -G Ninja -DBUILD_BENCHMARKS=ON -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
+          cmake -S . -B build-current -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-falign-functions=64" -G Ninja -DBUILD_BENCHMARKS=ON -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
           cmake --build build-current --parallel --config Release
 
       - name: Compare benchmarks

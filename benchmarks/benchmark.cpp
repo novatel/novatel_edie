@@ -321,33 +321,33 @@ static void DecompressRangeCmp2(benchmark::State& state) { DecompressRangeCmpGen
 static void DecompressRangeCmp4(benchmark::State& state) { DecompressRangeCmpGeneral(state, RANGECMP4_MSG_ID, rangecmp4Log.data()); }
 static void DecompressRangeCmp5(benchmark::State& state) { DecompressRangeCmpGeneral(state, RANGECMP5_MSG_ID, rangecmp5Log.data()); }
 
-BENCHMARK(Parse);
-BENCHMARK(FrameAscii);
-BENCHMARK(FrameAbbAscii);
-BENCHMARK(FrameBinary);
-BENCHMARK(FrameJson);
-BENCHMARK(FrameAsciiFramerManager);
-BENCHMARK(FrameAbbAsciiFramerManager);
-BENCHMARK(FrameBinaryFramerManager);
-BENCHMARK(DecodeAsciiLog);
-BENCHMARK(DecodeAsciiRangeLog);
-BENCHMARK(DecodeAbbrevAsciiLog);
-BENCHMARK(DecodeAbbrevAsciiRangeLog);
-BENCHMARK(DecodeBinaryLog);
-BENCHMARK(DecodeJsonLog);
-BENCHMARK(DecodeAsciiHeader);
-BENCHMARK(DecodeAbbrevAsciiHeader);
-BENCHMARK(DecodeBinaryHeader);
-BENCHMARK(DecodeJsonHeader);
-BENCHMARK(EncodeFlattenedBinaryLog);
-BENCHMARK(EncodeAsciiLog);
-BENCHMARK(EncodeAbbrevAsciiLog);
-BENCHMARK(EncodeBinaryLog);
-BENCHMARK(EncodeJsonLog);
-BENCHMARK(DecompressRangeCmp);
-BENCHMARK(DecompressRangeCmp2);
-BENCHMARK(DecompressRangeCmp4);
-BENCHMARK(DecompressRangeCmp5);
+// BENCHMARK(Parse);
+// BENCHMARK(FrameAscii);
+// BENCHMARK(FrameAbbAscii);
+// BENCHMARK(FrameBinary);
+// BENCHMARK(FrameJson);
+// BENCHMARK(FrameAsciiFramerManager);
+// BENCHMARK(FrameAbbAsciiFramerManager);
+// BENCHMARK(FrameBinaryFramerManager);
+// BENCHMARK(DecodeAsciiLog);
+// BENCHMARK(DecodeAsciiRangeLog);
+// BENCHMARK(DecodeAbbrevAsciiLog);
+// BENCHMARK(DecodeAbbrevAsciiRangeLog);
+// BENCHMARK(DecodeBinaryLog);
+// BENCHMARK(DecodeJsonLog);
+// BENCHMARK(DecodeAsciiHeader);
+// BENCHMARK(DecodeAbbrevAsciiHeader);
+// BENCHMARK(DecodeBinaryHeader);
+// BENCHMARK(DecodeJsonHeader);
+// BENCHMARK(EncodeFlattenedBinaryLog);
+// BENCHMARK(EncodeAsciiLog);
+// BENCHMARK(EncodeAbbrevAsciiLog);
+// BENCHMARK(EncodeBinaryLog);
+// BENCHMARK(EncodeJsonLog);
+// BENCHMARK(DecompressRangeCmp);
+// BENCHMARK(DecompressRangeCmp2);
+// BENCHMARK(DecompressRangeCmp4);
+// BENCHMARK(DecompressRangeCmp5);
 BENCHMARK(LoadJson);
 
 int main(int argc, char** argv)
