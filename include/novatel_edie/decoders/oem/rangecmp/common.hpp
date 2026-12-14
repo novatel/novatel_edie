@@ -284,8 +284,7 @@ constexpr uint32_t HEADER_BLOCK_SYSTEM_COUNT = 7;
 
 // Valid limits for various Reference/Differential Primary/Secondary Blocks
 constexpr int32_t SIG_RBLK_INVALID_PHR = -4194304;
-constexpr int32_t PSIG_RBLK_INVALID_DOPPLER = -33554432;
-constexpr int32_t SSIG_RBLK_INVALID_PSR = -524288;
+constexpr std::array<int32_t, 2> RBLK_INVALID_DOPPLER = {-(1 << 25), -(1 << 13)};
 constexpr int32_t SIG_DBLK_INVALID_PSR = -262144;
 constexpr int32_t SIG_DBLK_INVALID_PHR = -32768;
 
@@ -353,7 +352,6 @@ constexpr uint32_t SIGNALS_BITS = 16;
 // Valid limits for various Reference Primary/Secondary Blocks
 constexpr int32_t SIG_RBLK_INVALID_PHR = -4194304;
 constexpr std::array<int32_t, 2> RBLK_INVALID_DOPPLER = {-(1 << 27), -(1 << 15)};
-constexpr int32_t SSIG_RBLK_INVALID_PSR = -524288;
 
 // Bitfield sizes for the Measurement Block Header
 constexpr uint32_t MBLK_HDR_DATAFORMAT_FLAG_BITS = 1;
