@@ -446,7 +446,7 @@ struct RangeCmpData
     uint8_t ucStdDevPsrAdr{0}; // This is a combination of two fields; PSR Std. and ADR std.
     uint8_t ucPrn{0};
     uint32_t uiLockTimeCNoGloFreq{0}; // This is a combination of two fields; Lock time (21b), C/No
-                                      // (5b), and GLONASS Frequency number (8b)
+                                      // (5b), and GLONASS Frequency number (6b)
     uint16_t usReserved{0};
 };
 
