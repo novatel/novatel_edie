@@ -25,6 +25,7 @@
 // ===============================================================================
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 // TODO: C++ 14 tech-debt - codecvt is deprecated in C++ 17 and removed in C++ 20 without direct replacement
@@ -2106,6 +2107,44 @@ TEST_F(FramerManagerTest, NULL_FRAME)
 {
     MetaDataBase* stMetaData;
     ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+}
+
+TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
+{
+    FramerManager clOemFramerManager(std::vector<std::string>{"OEM_ASCII", "OEM_BINARY"});
+    clOemFramerManager.SetReportUnknownBytes(true);
+
+    constexpr uint32_t uiUnknownBytes = 100;
+    constexpr uint32_t uiFrameBufferSize = 8;
+    constexpr unsigned char ucCanary = 0xCD;
+
+    // No sync bytes for any OEM framer, so every byte is unknown
+    std::array<unsigned char, uiUnknownBytes> aucData;
+    aucData.fill('x');
+    ASSERT_EQ(clOemFramerManager.Write(aucData.data(), aucData.size()), aucData.size());
+
+    // Canary bytes past uiFrameBufferSize detect writes beyond the caller's buffer
+    std::array<unsigned char, uiFrameBufferSize + 8> aucFrameBuffer;
+    aucFrameBuffer.fill(ucCanary);
+
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, clOemFramerManager.GetFrame(aucFrameBuffer.data(), uiFrameBufferSize, stTestMetaData));
+    ASSERT_NE(stTestMetaData, nullptr);
+    EXPECT_EQ(DECODE_FORMAT::UNKNOWN, stTestMetaData->eFormat);
+    EXPECT_EQ(uiFrameBufferSize, stTestMetaData->uiLength);
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [ucCanary](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
+
+    // The remaining unknown bytes are flushed in chunks no larger than the frame buffer until the manager is empty
+    uint32_t uiBytesFlushed = stTestMetaData->uiLength;
+    STATUS eStatus = STATUS::UNKNOWN;
+    while ((eStatus = clOemFramerManager.GetFrame(aucFrameBuffer.data(), uiFrameBufferSize, stTestMetaData)) == STATUS::UNKNOWN)
+    {
+        EXPECT_LE(stTestMetaData->uiLength, uiFrameBufferSize);
+        uiBytesFlushed += stTestMetaData->uiLength;
+    }
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, eStatus);
+    EXPECT_EQ(uiUnknownBytes, uiBytesFlushed);
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [ucCanary](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
 }
 
 // -------------------------------------------------------------------------------------------------------
