@@ -83,7 +83,11 @@ template <typename FramerType> class FramerTest : public ::testing::Test
     void SetUp() override { FlushFramer(); }
 
     // Per-test teardown
-    void TearDown() override { FlushFramer(); }
+    void TearDown() override
+    {
+        pclMyFramer->SetPayloadOnly(false);
+        FlushFramer();
+    }
 
   public:
     template <DECODE_FORMAT F, STATUS S> void FramerHelper(uint32_t uiLength_, uint32_t uiFrameLength_)
@@ -530,6 +534,17 @@ TYPED_TEST(BinaryFramerTest, BINARY_NO_BUFFER_OVERFLOW_WITH_UNKNOWN_BYTES)
     this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(8, 8);
 }
 
+TEST_F(OEMFramerTest, BINARY_PAYLOAD_ONLY)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    pclMyFramer->SetPayloadOnly(true);
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
+}
+
 // -------------------------------------------------------------------------------------------------------
 // Short ASCII Framer Unit Tests
 // -------------------------------------------------------------------------------------------------------
@@ -827,6 +842,17 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_NO_BUFFER_OVERFLOW_WITH_UNKNOWN_B
     const auto fill = std::vector<uint8_t>(256, uint8_t{0xFF});
     this->WriteBytesToFramer(fill.data(), static_cast<uint32_t>(fill.size()));
     this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(8, 8);
+}
+
+TEST_F(OEMFramerTest, SHORT_BINARY_PAYLOAD_ONLY)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    pclMyFramer->SetPayloadOnly(true);
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_SHORT_BINARY_HEADER_LENGTH, MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_SHORT_BINARY_HEADER_LENGTH, MAX_SHORT_BINARY_MESSAGE_LENGTH);
 }
 
 // -------------------------------------------------------------------------------------------------------
