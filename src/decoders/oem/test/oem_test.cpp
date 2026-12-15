@@ -73,21 +73,20 @@ template <typename FramerType> class FramerTest : public ::testing::Test
         pclMyFixedBuffer = std::make_shared<UCharFixedBuffer>();
         pclMyFramer = std::make_unique<FramerType>(pclMyFixedBuffer);
         pclMyFramer->SetReportUnknownBytes(true);
-        pclMyFramer->SetPayloadOnly(false);
     }
 
     // Per-test-suite teardown
     static void TearDownTestSuite() { LOGGER_MANAGER->Shutdown(); }
 
     // Per-test setup
-    void SetUp() override { FlushFramer(); }
-
-    // Per-test teardown
-    void TearDown() override
+    void SetUp() override
     {
-        pclMyFramer->SetPayloadOnly(false);
+        if constexpr (std::is_same_v<FramerType, Framer>) { pclMyFramer->SetPayloadOnly(false); }
         FlushFramer();
     }
+
+    // Per-test teardown
+    void TearDown() override { FlushFramer(); }
 
   public:
     template <DECODE_FORMAT F, STATUS S> void FramerHelper(uint32_t uiLength_, uint32_t uiFrameLength_)

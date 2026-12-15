@@ -77,8 +77,6 @@ class FramerBase
     uint32_t uiMyExpectedMessageLength{0U};
 
     bool bMyReportUnknownBytes{true};
-    bool bMyPayloadOnly{false};
-    bool bMyFrameJson{false};
 
     //----------------------------------------------------------------------------
     //! \brief Check if the provided position is a CRLF (carriage return and line feed).
@@ -164,11 +162,7 @@ class FramerBase
     void HandleUnknownBytes(unsigned char* pucBuffer_, size_t count_)
     {
         count_ = std::min(count_, pclMyBuffer->size());
-
-        if (count_ == 0) { return; }
-
         if (bMyReportUnknownBytes && pucBuffer_ != nullptr) { pclMyBuffer->copy_out(pucBuffer_, count_); }
-
         pclMyBuffer->erase_begin(count_);
         InitAttributes();
         ResetState();
@@ -217,24 +211,6 @@ class FramerBase
     //! \param[in] eLevel_ Shared pointer to the internal logger object.
     //----------------------------------------------------------------------------
     void SetLoggerLevel(const spdlog::level::level_enum eLevel_) const { pclMyLogger->set_level(eLevel_); }
-
-    //----------------------------------------------------------------------------
-    //! \brief Should the Framer look for JSON objects in provided bytes?
-    //! This setting can be extremely error-prone, as there is no CRC search or
-    //! sync bytes, just direct comparisons to '{' and '}' characters.
-    //
-    //! \param[in] bFrameJson_ true if the Framer should search for JSON objects.
-    //----------------------------------------------------------------------------
-    void SetFrameJson(const bool bFrameJson_) { bMyFrameJson = bFrameJson_; }
-
-    //----------------------------------------------------------------------------
-    //! \brief Should the Framer return only the message payload of messages and
-    //! discard the header?
-    //
-    //! \param[in] bPayloadOnly_ true if the Framer should discard message
-    //! headers.
-    //----------------------------------------------------------------------------
-    void SetPayloadOnly(const bool bPayloadOnly_) { bMyPayloadOnly = bPayloadOnly_; }
 
     //----------------------------------------------------------------------------
     //! \brief Configure the framer to return unknown bytes in the provided
