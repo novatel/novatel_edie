@@ -250,7 +250,7 @@ class FramerBase
     //! \brief Get the number of bytes currently available in the internal buffer.
     //!
     //! \return The number of bytes available in the internal circular buffer.
-    //------------------------------------------------------------------------------
+    //----------------------------------------------------------------------------
     [[nodiscard]] size_t GetAvailableSpace() const { return pclMyBuffer->available_space(); }
 
     //----------------------------------------------------------------------------
@@ -259,6 +259,38 @@ class FramerBase
     //! \return The maximum number of bytes the framer will search through when looking for sync bytes.
     //----------------------------------------------------------------------------
     [[nodiscard]] static constexpr size_t GetMaxLookaheadBytes() noexcept { return MAX_LOOKAHEAD_BYTES; }
+
+    //----------------------------------------------------------------------------
+    //! \brief Get the next frame from the internal buffer without consuming it. If
+    //! the candidate frame is not yet complete, it will return the incomplete frame.
+    //! If the buffer begins with unknown bytes, it will return those bytes when
+    //! SetReportUnknownBytes is true (the default). Otherwise pucFrameBuffer_ is not
+    //! written, but stMetaData_.uiLength still reports the number of unknown bytes.
+    //! If the provided buffer is not large enough to contain the entire byte
+    //! sequence, it will copy as many bytes as possible.
+    //!
+    //! \note This method uses stMetaData_.uiLength to store the size of the returned
+    //! byte sequence, which may be different from the value set by GetFrame. Every
+    //! other field of stMetaData_ is set by GetFrame, except for BUFFER_EMPTY and
+    //! NULL_PROVIDED, which return before GetFrame sets any field.
+    //!
+    //! \return An error code describing the result of framing.
+    //! \see GetFrame
+    //----------------------------------------------------------------------------
+    [[nodiscard]] STATUS Peek(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase& stMetaData_)
+    {
+        auto status = GetFrame(pucFrameBuffer_, uiFrameBufferSize_, stMetaData_, true);
+
+        if (status == STATUS::INCOMPLETE) { stMetaData_.uiLength = static_cast<uint32_t>(pclMyBuffer->size()); }
+        else if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { stMetaData_.uiLength = 0; }
+        stMetaData_.uiLength = std::min(stMetaData_.uiLength, uiFrameBufferSize_);
+
+        if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes)) { pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength); }
+
+        ResetState();
+        InitAttributes();
+        return status;
+    }
 
     //----------------------------------------------------------------------------
     //! \brief Allow FramerManager to access protected GetFrame method.

@@ -33,6 +33,7 @@
 #include <codecvt>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 
 #include <gtest/gtest.h>
 #include <novatel_edie/decoders/common/framer_manager.hpp>
@@ -1198,6 +1199,219 @@ TEST_F(OEMFramerTest, NULL_FRAME)
     ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramer->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
 }
 
+// -------------------------------------------------------------------------------------------------------
+// Framer Peek Unit Tests
+// -------------------------------------------------------------------------------------------------------
+TYPED_TEST(AsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AbbAsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ABB_ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 7, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::SUCCESS>(sizeof(aucData) - 7, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AbbAsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 ";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::INCOMPLETE>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(BinaryFramerTest, PEEK_COMPLETE)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(BinaryFramerTest, PEEK_INCOMPLETE)
+{
+    // "<binary BESTPOS log>", first 40 bytes only
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00};
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(uiPartial, MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortBinaryFramerTest, PEEK_COMPLETE)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortBinaryFramerTest, PEEK_INCOMPLETE)
+{
+    // "<incomplete short binary rawimusx log>", first 36 bytes (as SHORT_BINARY_INCOMPLETE)
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortAsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortAsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_UNKNOWN)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiSmall = 50;
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::BUFFER_FULL, this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    constexpr uint32_t uiSmall = 20;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    const STATUS ePeek = this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData);
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+
+    // Peek reports the status GetFrame gives on a fresh framer holding the same bytes (the standalone framers report BUFFER_FULL here, the legacy Framer INCOMPLETE)
+    TypeParam clFresh(std::make_shared<UCharFixedBuffer>());
+    ASSERT_EQ(uiPartial, clFresh.Write(aucData, uiPartial));
+    MetaDataStruct stFreshMetaData;
+    ASSERT_EQ(ePeek, clFresh.GetFrame(pucPeek.get(), uiSmall, stFreshMetaData));
+
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Mock Framer for testing the FramerManager - Recognizes messages starting with "<log>" and ending with "</log>"
@@ -1320,6 +1534,28 @@ class MockFramer : public FramerBase
 
 // Register the MockFramer with the framer factory
 REGISTER_FRAMER(MockFramer, MockFramer, MetaDataStruct)
+
+// -------------------------------------------------------------------------------------------------------
+// Mock Framer that reports a complete frame even when it is larger than the caller's buffer. The OEM framers
+// never do this (they report BUFFER_FULL first), so this exercises the FramerManager's own BUFFER_FULL handling.
+// -------------------------------------------------------------------------------------------------------
+class OversizeMockFramer : public MockFramer
+{
+  public:
+    using MockFramer::MockFramer;
+
+    STATUS GetFrame(unsigned char* pucFrameBuffer_, uint32_t, MetaDataBase& stMetaData_, bool) override
+    {
+        // Always scan without consuming, the FramerManager copies the frame itself
+        const STATUS eStatus = MockFramer::GetFrame(pucFrameBuffer_, std::numeric_limits<uint32_t>::max(), stMetaData_, true);
+
+        // Like the OEM framers, leave the byte count at the end of the frame after a metadata-only SUCCESS
+        uiMyByteCount = stMetaData_.uiLength;
+        return eStatus;
+    }
+};
+
+REGISTER_FRAMER(OversizeMockFramer, OversizeMockFramer, MetaDataStruct)
 
 
 class FramerManagerTest : public ::testing::Test
@@ -2106,7 +2342,7 @@ TEST_F(FramerManagerTest, UNKNOWN_BINARY_WITH_ASCII_SYNC)
 TEST_F(FramerManagerTest, NULL_FRAME)
 {
     MetaDataBase* stMetaData;
-    ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
 }
 
 TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
@@ -2261,6 +2497,277 @@ TEST_F(FramerManagerTest, OEM_BINARY_INCOMPLETE_AND_MOCK_FRAMES) {
     FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucMockData) - 3, MAX_ASCII_MESSAGE_LENGTH);
     FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(2, MAX_ASCII_MESSAGE_LENGTH);  // Discard the extra '\r\n' after the mock log
     FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucOEMData), MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SUCCESS_BUFFER_FULL_RETRY)
+{
+    // A complete frame that does not fit in the caller's buffer must not be consumed, so a retry with a larger buffer returns it
+    constexpr unsigned char aucData[] = "<log>testing123</log>";
+    FramerManager clOversizeManager(std::vector<std::string>{"OversizeMockFramer"});
+    ASSERT_EQ(clOversizeManager.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+
+    constexpr uint32_t uiSmall = 10;
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+
+    ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucMyTestFrameBuffer.get()));
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+}
+
+
+// -------------------------------------------------------------------------------------------------------
+// Framer Manager Peek Unit Tests
+// -------------------------------------------------------------------------------------------------------
+TEST_F(FramerManagerTest, PEEK_SUCCESS_BUFFER_FULL)
+{
+    constexpr unsigned char aucData[] = "<log>testing123</log>";
+    FramerManager clOversizeManager(std::vector<std::string>{"OversizeMockFramer"});
+    ASSERT_EQ(clOversizeManager.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+
+    constexpr uint32_t uiSmall = 10;
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.Peek(pucMyTestFrameBuffer.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucMyTestFrameBuffer.get()));
+
+    ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucMyTestFrameBuffer.get()));
+}
+
+TEST_F(FramerManagerTest, PEEK_NULL_AND_EMPTY)
+{
+    // Neither status sets the metadata pointer, so the caller's pointer and metadata must be left alone
+    MetaDataBase stSentinel;
+    stSentinel.uiLength = 1234;
+    MetaDataBase* stTestMetaData = &stSentinel;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->Peek(nullptr, MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->Peek(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ(&stSentinel, stTestMetaData);
+    EXPECT_EQ(1234u, stSentinel.uiLength);
+}
+
+TEST_F(FramerManagerTest, PEEK_DOES_NOT_REORDER_FRAMERS)
+{
+    // "<binary BESTPOS log>" is matched by OEM_BINARY, which is not the first framer in the registry
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    FramerManager clManager(std::vector<std::string>{"OEM_ASCII", "OEM_BINARY"});
+    ASSERT_EQ(clManager.Write(aucData, sizeof(aucData)), sizeof(aucData));
+
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::SUCCESS, clManager.Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ("OEM_ASCII", clManager.GetActiveFramerName());
+
+    // Consuming the frame still moves the framer that found it to the front
+    ASSERT_EQ(STATUS::SUCCESS, clManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ("OEM_BINARY", clManager.GetActiveFramerName());
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ABBREV_ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ABB_ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 7, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::SUCCESS>(sizeof(aucData) - 7, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ABBREV_ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 ";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::INCOMPLETE>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, BINARY_PEEK_COMPLETE)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, BINARY_PEEK_INCOMPLETE)
+{
+    // "<binary BESTPOS log>", first 40 bytes only
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00};
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(uiPartial, MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_BINARY_PEEK_COMPLETE)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_BINARY_PEEK_INCOMPLETE)
+{
+    // "<incomplete short binary rawimusx log>", first 36 bytes
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_UNKNOWN)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiSmall = 50;
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    constexpr uint32_t uiSmall = 20;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
 }
 
 

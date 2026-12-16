@@ -110,8 +110,9 @@ FramerEntry* FramerManager::GetFramerEntry(const std::string framerName_)
     return nullptr;
 }
 
-STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_)
+STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_, bool bMetadataOnly_)
 {
+    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
     if (pclMyFixedBuffer->empty()) { return STATUS::BUFFER_EMPTY; }
 
     STATUS eStatus = STATUS::UNKNOWN;
@@ -151,7 +152,7 @@ STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameB
     {
         assert(bestOffset > 0 && bestOffset <= static_cast<uint32_t>(pclMyFixedBuffer->size()));
         const auto toFlush = std::min(bestOffset, uiFrameBufferSize_);
-        HandleUnknownBytes(pucFrameBuffer_, toFlush);
+        if (!bMetadataOnly_) { HandleUnknownBytes(pucFrameBuffer_, toFlush); }
         stMyMetaData.uiLength = toFlush;
         stMyMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
         stMetaData_ = &stMyMetaData; // There is no valid MetaData object to use from a Framer so use the MetaDataBase from FramerManager
@@ -160,17 +161,24 @@ STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameB
 
     if (bestStatus == STATUS::SUCCESS)
     {
-        // Move this framer to the front
-        if (bestFramerIndex != 0)
+        // Move this framer to the front. Check bMetadataOnly_ to ensure Peek does not reorder Framers
+        if (!bMetadataOnly_ && bestFramerIndex != 0)
         {
             std::rotate(framerRegistry.begin(), framerRegistry.begin() + bestFramerIndex, framerRegistry.begin() + bestFramerIndex + 1);
         }
 
-        if (stMetaData_->uiLength > uiFrameBufferSize_) { return STATUS::BUFFER_FULL; }
+        if (stMetaData_->uiLength > uiFrameBufferSize_)
+        {
+            ResetAllFramerStates(); // Need to reset framer states so frame can be retrieved in future attempts
+            return STATUS::BUFFER_FULL;
+        }
 
-        pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength);
-        pclMyFixedBuffer->erase_begin(stMetaData_->uiLength);
-        ResetAllFramerStates();
+        if (!bMetadataOnly_)
+        {
+            pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength);
+            pclMyFixedBuffer->erase_begin(stMetaData_->uiLength);
+            ResetAllFramerStates();
+        }
         return STATUS::SUCCESS;
     }
 
