@@ -285,7 +285,10 @@ class FramerBase
         else if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { stMetaData_.uiLength = 0; }
         stMetaData_.uiLength = std::min(stMetaData_.uiLength, uiFrameBufferSize_);
 
-        if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes)) { pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength); }
+        if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
+        {
+            pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength);
+        }
 
         ResetState();
         InitAttributes();

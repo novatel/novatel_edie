@@ -144,8 +144,7 @@ STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameB
         else if (currentMetaData->uiLength < bestOffset) { bestOffset = currentMetaData->uiLength; }
     }
 
-    assert((bestStatus == STATUS::UNKNOWN && bestFramerIndex == registrySize) ||
-            (bestStatus != STATUS::UNKNOWN && bestFramerIndex < registrySize));
+    assert((bestStatus == STATUS::UNKNOWN && bestFramerIndex == registrySize) || (bestStatus != STATUS::UNKNOWN && bestFramerIndex < registrySize));
 
     // No frame found at all
     if (bestFramerIndex == registrySize)

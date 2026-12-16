@@ -236,7 +236,10 @@ class FramerManager
         if (status == STATUS::INCOMPLETE) { stMetaData_->uiLength = static_cast<uint32_t>(pclMyFixedBuffer->size()); }
         stMetaData_->uiLength = std::min(stMetaData_->uiLength, uiFrameBufferSize_);
 
-        if (stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes)) { pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength); }
+        if (stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
+        {
+            pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength);
+        }
 
         ResetAllFramerStates();
         return status;
