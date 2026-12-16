@@ -23,10 +23,11 @@
 ################################################################################
 #                            DESCRIPTION
 #
-# \file novateltest.hpp
-# \brief Unit tests for OEM Framer, Decoder,
-# Encoder and Filter.
+# \file test_command_encode.py
+# \brief Unit tests for Commander (a now deprecated class).
 ################################################################################
+
+import logging
 
 import novatel_edie as ne
 import novatel_edie.oem as oem
@@ -37,6 +38,23 @@ import pytest
 @pytest.fixture(scope="function")
 def commander():
     return oem.Commander()
+
+# -------------------------------------------------------------------------------------------------------
+# Deprecation Unit Tests
+# -------------------------------------------------------------------------------------------------------
+def test_commander_deprecated(caplog):
+    """Tests that constructing a Commander warns and points to CommandDecoder."""
+    # Act
+    with caplog.at_level(logging.WARNING, logger="novatel_edie.deprecation_warning"):
+        oem.Commander()
+
+    # Assert
+    deprecation_records = [
+        rec for rec in caplog.records if rec.name == "novatel_edie.deprecation_warning"
+    ]
+    assert len(deprecation_records) == 1
+    assert deprecation_records[0].levelno == logging.WARNING
+    assert "CommandDecoder" in deprecation_records[0].message
 
 # -------------------------------------------------------------------------------------------------------
 # ASCII Command Encoding Unit Tests

@@ -24,9 +24,9 @@
 ########################################################################
 #                            DESCRIPTION
 #
-# \file command_encoding.py
-# \brief Demonstrate how to use the Python API for OEM command
-# encoding from Abbreviated ASCII to ASCII/BINARY.
+# \file command_decoding.py
+# \brief Demonstrate how to use the Python API to decode an OEM command
+# from Abbreviated ASCII and encode it to ASCII/BINARY.
 ########################################################################
 
 import logging
@@ -43,15 +43,16 @@ def main():
     logger = logging.getLogger(__name__)
     logger.info(f"Decoder library information:\n{CPP_PRETTY_VERSION}")
 
-    # Set value to encode
+    # Set value to convert
     encode_format = ENCODE_FORMAT.ASCII
     command = b"CONFIGCODE ERASE_TABLE \"WJ4HDW\" \"GM5Z99\" \"T2M7DP\" \"KG2T8T\" \"KF7GKR\" \"TABLECLEAR\""
 
-    # Encode the command
+    # Decode the command, then encode it
     logger.info(f'Converting "{command}" to {encode_format}')
-    commander = oem.Commander()
-    encoded_command = commander.encode(command, encode_format)
-    print(encoded_command)
+    command_decoder = oem.CommandDecoder()
+    decoded_command = command_decoder.decode(command)
+    encoded_command = decoded_command.encode(encode_format)
+    print(encoded_command.message)
 
 if __name__ == "__main__":
     main()

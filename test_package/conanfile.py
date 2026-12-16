@@ -24,7 +24,7 @@ class TestPackageConan(ConanFile):
 
     def test(self):
         if can_run(self):
-            bin_path = os.path.join(self.cpp.build.bindir, "CommandEncoding")
+            bin_path = os.path.join(self.cpp.build.bindir, "CommandDecoding")
             database_json = self.dependencies["novatel_edie"].runenv_info.vars(self).get("EDIE_DATABASE_FILE")
             format = "ASCII"
             command = "\"RTKTIMEOUT 30\""
