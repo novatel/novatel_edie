@@ -24,8 +24,9 @@
 // ! \file parser.cpp
 // ===============================================================================
 
-#include "novatel_edie/decoders/oem/parser.hpp"
+#include <string_view>
 
+#include "novatel_edie/decoders/oem/parser.hpp"
 #include "novatel_edie/decoders/common/json_db_reader.hpp"
 
 using namespace novatel::edie;
@@ -108,13 +109,21 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
         // eFormat is DECODE_FORMAT::ABB_ASCII then flush the framer
         // and attempt to decode that data.
 
+        bool peeked = false;
         if (bDecodeIncompleteAbbreviated_ && eStatus == STATUS::INCOMPLETE && (stMetaData_.eFormat == DECODE_FORMAT::ABB_ASCII))
         {
-            uint32_t uiFlushSize = clMyFramer.Flush(pucMyFrameBufferPointer, uiParserInternalBufferSize);
-            if (uiFlushSize > 0)
+            eStatus = clMyFramer.Peek(pucMyFrameBufferPointer, uiParserInternalBufferSize, stMetaData_);
+            // Check if the last 3 characters contain a CRLF sequence (Abb ASCII framers might include an extra character after the CRLF)
+            if (stMetaData_.uiLength >= 3)
             {
-                eStatus = STATUS::SUCCESS;
-                stMetaData_.uiLength = uiFlushSize;
+                const auto trailingCrlf = std::string_view(reinterpret_cast<char*>(pucMyFrameBufferPointer) + stMetaData_.uiLength - 3, 3).find("\r\n");
+                if (trailingCrlf != std::string_view::npos)
+                {
+                    eStatus = STATUS::SUCCESS;
+                    peeked = true;
+                    // If there is an extra byte after the trailing CRLF, don't consume it as part of this frame
+                    stMetaData_.uiLength -= (1 - static_cast<uint32_t>(trailingCrlf));
+                }
             }
         }
 
@@ -164,7 +173,14 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
                 }
                 else { eStatus = clMyMessageDecoder.Decode(pucMyFrameBufferPointer, stMessage_, stMetaData_); }
 
-                if (eStatus == STATUS::SUCCESS || eStatus == STATUS::NO_DEFINITION) { return eStatus; }
+                if (eStatus == STATUS::SUCCESS || eStatus == STATUS::NO_DEFINITION)
+                {
+                    if (peeked && clMyFramer.Flush(nullptr, stMetaData_.uiLength) != stMetaData_.uiLength)
+                    {
+                        pclMyLogger->error("Framer failed to flush {} peeked bytes", stMetaData_.uiLength);
+                    }
+                    return eStatus;
+                }
 
                 pclMyLogger->info("MessageDecoder returned status {}", eStatus);
                 if (bMyReturnUnknownBytes)

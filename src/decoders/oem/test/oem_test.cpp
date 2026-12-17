@@ -2368,7 +2368,7 @@ TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
     ASSERT_NE(stTestMetaData, nullptr);
     EXPECT_EQ(DECODE_FORMAT::UNKNOWN, stTestMetaData->eFormat);
     EXPECT_EQ(uiFrameBufferSize, stTestMetaData->uiLength);
-    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [ucCanary](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
 
     // The remaining unknown bytes are flushed in chunks no larger than the frame buffer until the manager is empty
     uint32_t uiBytesFlushed = stTestMetaData->uiLength;
@@ -2380,7 +2380,7 @@ TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
     }
     ASSERT_EQ(STATUS::BUFFER_EMPTY, eStatus);
     EXPECT_EQ(uiUnknownBytes, uiBytesFlushed);
-    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [ucCanary](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
 }
 
 // -------------------------------------------------------------------------------------------------------
@@ -5216,7 +5216,47 @@ TEST_F(ParserTest, PARSER_NO_BUFFER_OVERREAD_WITH_INCOMPLETE_ABBREV_ASCII_LOG)
 
     std::string badLog = "<RANGE COM1 0 95.5 UNKNOWN 0 170.000 025c0020 5103 16807\r\n<     1";
     ASSERT_EQ(parser.Write(reinterpret_cast<const unsigned char*>(badLog.data()), badLog.size()), badLog.size());
-    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::UNKNOWN);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
+}
+
+TEST_F(ParserTest, PARSER_DECODES_ABBREV_WITH_NO_RESPONSE)
+{
+    MessageDataStruct messageData;
+    IntermediateHeader header;
+    CompositeField message;
+    MetaDataStruct metadata;
+    Parser parser(std::getenv("TEST_DATABASE_PATH"));
+    parser.SetReturnUnknownBytes(true);
+    
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n";
+    ASSERT_EQ(parser.Write(aucData, sizeof(aucData)), sizeof(aucData));
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::SUCCESS);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::UNKNOWN); // NUL-terminator
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
+}
+
+TEST_F(ParserTest, PARSER_DECODES_ABBREV_WITH_NO_RESPONSE_FOLLOWED_BY_INCOMPLETE)
+{
+    MessageDataStruct messageData;
+    IntermediateHeader header;
+    CompositeField message;
+    MetaDataStruct metadata;
+    Parser parser(std::getenv("TEST_DATABASE_PATH"));
+    parser.SetReturnUnknownBytes(true);
+    
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n"
+                                        "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000";
+    ASSERT_EQ(parser.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1); // - 1 to get rid of NUL-terminator
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::SUCCESS);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
+
+    constexpr unsigned char aucData2[] = " 35 30 30 30 00 06 39 33\r\n";
+    ASSERT_EQ(parser.Write(aucData2, sizeof(aucData2) - 1), sizeof(aucData2) - 1); // - 1 to get rid of NUL-terminator
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::SUCCESS);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
 }
 
 // -------------------------------------------------------------------------------------------------------
