@@ -237,10 +237,7 @@ class FramerManager
         if (status == STATUS::INCOMPLETE) { stMetaData_->uiLength = static_cast<uint32_t>(pclMyFixedBuffer->size()); }
 
         bool bytesToCopy = stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes);
-        if (status == STATUS::BUFFER_FULL || (stMetaData_->uiLength > uiFrameBufferSize_ && bytesToCopy))
-        {
-            status = STATUS::BUFFER_FULL;
-        }
+        if (status == STATUS::BUFFER_FULL || (stMetaData_->uiLength > uiFrameBufferSize_ && bytesToCopy)) { status = STATUS::BUFFER_FULL; }
         else if (bytesToCopy) { pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength); }
 
         ResetAllFramerStates();
