@@ -10,20 +10,22 @@ using namespace nb::literals;
 using namespace novatel::edie;
 using namespace novatel::edie::py_common;
 
-nb::tuple oem::PyFramer::PyGetFrame(uint32_t buffer_size)
+nb::tuple oem::PyFramer::PyGetFrame(uint32_t buffer_size, bool peek)
 {
     std::vector<char> buffer(buffer_size);
     oem::MetaDataStruct metadata_copy;
-    STATUS status = GetFrame(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata);
-    switch (status)
+    STATUS status = peek ? Peek(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata)
+                         : GetFrame(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata);
+
+    if (status == STATUS::UNKNOWN || status == STATUS::SUCCESS || (status == STATUS::INCOMPLETE && peek))
     {
-    case STATUS::UNKNOWN: // fall-through
-    case STATUS::SUCCESS:
+        auto frame_length = (status != STATUS::UNKNOWN || bMyReportUnknownBytes) ? metadata.uiLength : 0;
         metadata_copy = oem::MetaDataStruct(metadata);
         metadata = oem::MetaDataStruct();
-        return nb::make_tuple(nb::bytes(buffer.data(), metadata_copy.uiLength), metadata_copy);
-    default: throw_exception_from_failing_status(status);
+        return nb::make_tuple(nb::bytes(buffer.data(), frame_length), metadata_copy);
     }
+
+    throw_exception_from_failing_status(status);
 }
 
 nb::tuple oem::PyFramer::PyIterGetFrame()
@@ -56,7 +58,10 @@ void py_oem::init_novatel_framer(nb::module_& m)
                      "Whether to frame and return undecodable data.")
         .def_prop_ro("available_space", &oem::PyFramer::GetAvailableSpace,
                      "The number of bytes in the Framer's internal buffer available for writing new data.")
-        .def("get_frame", &oem::PyFramer::PyGetFrame, "buffer_size"_a = MESSAGE_SIZE_MAX,
+        .def(
+            "get_frame",
+            [](oem::PyFramer& self, uint32_t buffer_size) { return self.PyGetFrame(buffer_size, /*peek=*/false); },
+            "buffer_size"_a = MESSAGE_SIZE_MAX,
              nb::sig("def get_frame(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData]"),
              R"doc(
             Attempts to get a frame from the Framer's buffer.
@@ -73,6 +78,28 @@ void py_oem::init_novatel_framer(nb::module_& m)
                     buffer size.
                 IncompleteException: The framer found the start of a message, but
                     there are no more bytes in the internal buffer.
+            )doc")
+        .def(
+            "peek",
+            [](oem::PyFramer& self, uint32_t buffer_size) { return self.PyGetFrame(buffer_size, /*peek=*/true); },
+            "buffer_size"_a = MESSAGE_SIZE_MAX,
+             nb::sig("def peek(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData]"),
+             R"doc(
+            Peeks at the Framer's buffer.
+
+            Args:
+                buffer_size: The maximum number of bytes to obtain.
+
+            Returns:
+                If the buffer begins with a complete/partial frame, it returns the
+                framed data and metadata. If the buffer begins with unknown bytes,
+                it returns those bytes when report_unknown_bytes is True. In either
+                case, it does not consume the returned bytes from the internal buffer.
+
+            Raises:
+                BufferEmptyException: There are no more bytes in the internal buffer.
+                BufferFullException: The framed message does not fit a buffer of the
+                    specified size.
             )doc")
         .def(
             "__iter__", [](nb::handle_t<oem::PyFramer> self) { return self; }, nb::sig("def __iter__(self) -> Iterator[tuple[bytes, MetaData]]"),

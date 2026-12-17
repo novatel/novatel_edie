@@ -12,21 +12,21 @@ namespace nb = nanobind;
 using namespace nb::literals;
 using namespace novatel::edie;
 
-nb::tuple PyFramerManager::PyGetFrame(uint32_t buffer_size)
+nb::tuple PyFramerManager::PyGetFrame(uint32_t buffer_size, bool peek)
 {
     std::vector<char> buffer(buffer_size);
     MetaDataBase* metadata = nullptr;
-    STATUS status = GetFrame(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata);
-    switch (status)
+    STATUS status = peek ? Peek(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata)
+                         : GetFrame(reinterpret_cast<unsigned char*>(buffer.data()), buffer_size, metadata);
+
+    if (status == STATUS::UNKNOWN || status == STATUS::SUCCESS || (status == STATUS::INCOMPLETE && peek))
     {
-    case STATUS::UNKNOWN: // fall-through
-    case STATUS::SUCCESS: {
-        nb::bytes frame_bytes(buffer.data(), metadata->uiLength);
+        auto frame_length = (status != STATUS::UNKNOWN || bMyReportUnknownBytes) ?  metadata->uiLength : 0;
         auto metadata_copy = metadata->clone();
-        return nb::make_tuple(frame_bytes, nb::cast(metadata_copy.release(), nb::rv_policy::take_ownership));
+        return nb::make_tuple(nb::bytes(buffer.data(), frame_length), nb::cast(metadata_copy.release(), nb::rv_policy::take_ownership));
     }
-    default: py_common::throw_exception_from_failing_status(status);
-    }
+
+    py_common::throw_exception_from_failing_status(status);
 }
 
 nb::tuple PyFramerManager::PyIterGetFrame()
@@ -76,7 +76,10 @@ void py_common::init_common_framer_manager(nb::module_& m)
                  uint32_t flushed = self.Flush(reinterpret_cast<unsigned char*>(buffer), buf_size);
                  return nb::bytes(buffer, flushed);
              })
-        .def("get_frame", &PyFramerManager::PyGetFrame, "buffer_size"_a = MESSAGE_SIZE_MAX,
+        .def(
+            "get_frame",
+            [](PyFramerManager& self, uint32_t buffer_size) { return self.PyGetFrame(buffer_size, /*peek=*/false); },
+            "buffer_size"_a = MESSAGE_SIZE_MAX,
              nb::sig("def get_frame(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData]"),
              R"doc(
             Attempts to get a frame from the Framer Manager's buffer.
@@ -93,6 +96,28 @@ void py_common::init_common_framer_manager(nb::module_& m)
                     buffer size.
                 IncompleteException: The framer manager found the start of a message, but
                     there are no more bytes in the internal buffer.
+            )doc")
+        .def(
+            "peek",
+            [](PyFramerManager& self, uint32_t buffer_size) { return self.PyGetFrame(buffer_size, /*peek=*/true); },
+            "buffer_size"_a = MESSAGE_SIZE_MAX,
+             nb::sig("def peek(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData]"),
+             R"doc(
+            Peeks at the Framer Manager's buffer.
+
+            Args:
+                buffer_size: The maximum number of bytes to obtain.
+
+            Returns:
+                If the buffer begins with a complete/partial frame, it returns the
+                framed data and metadata. If the buffer begins with unknown bytes,
+                it returns those bytes when report_unknown_bytes is True. In either
+                case, it does not consume the returned bytes from the internal buffer.
+
+            Raises:
+                BufferEmptyException: There are no more bytes in the internal buffer.
+                BufferFullException: The framed message does not fit a buffer of the
+                    specified size.
             )doc")
         .def(
             "__iter__", [](nb::handle_t<PyFramerManager> self) { return self; }, nb::sig("def __iter__(self) -> Iterator[tuple[bytes, MetaData]]"),
