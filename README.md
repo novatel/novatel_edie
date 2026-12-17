@@ -30,7 +30,6 @@ Information on the `novatel_edie` [Python package can be found here](./python/re
   - [Piecewise Conversion](#piecewise-conversion)
   - [Adding Message Definitions](#adding-message-definitions)
   - [Decompressing Range Logs](#decompressing-range-logs)
-  - [Command Encoding](#command-encoding)
   - [Command Decoding](#command-decoding)
   - [Converting RXConfig Logs](#converting-rxconfig-logs)
   - [Accessing Message Fields](#accessing-message-fields)
@@ -173,7 +172,7 @@ flowchart TD
         MORE_CONTROL --> SPECIAL_LOGS{Special logs}
     SPECIAL_LOGS -->|RXConfig| RXCONFIG_HANDLER[RxConfigHandler]:::cppclass
     SPECIAL_LOGS -->|Rangecmp| RANGE_DECOMPRESSOR[RangeDecompressor]:::cppclass
-    ENCODE -->|In Abbreviated ASCII| COMMANDER[Commander]:::cppclass
+    ENCODE -->|From Abbreviated ASCII| COMMAND_DECODER[CommandDecoder]:::cppclass
 
     subgraph Legend
         CLASS[Class]:::cppclass
@@ -239,17 +238,6 @@ Run the resulting executable with the following command: `json_parser.exe <path_
 For example go from [RANGECMP4](https://docs.novatel.com/OEM7/Content/Logs/RANGECMP4.htm) to [RANGE](https://docs.novatel.com/OEM7/Content/Logs/RANGE.htm).
 
 Run the resulting executable with the following command: `range_decompressor.exe <path_to_json_db> <input_file> <output_format>`
-
-### Command Encoding
-
-[This example](./examples/novatel/command_encoding/command_encoding.cpp) shows how to
-use the Commander class to encode a command from 
-[Abbreviated ASCII](https://docs.novatel.com/OEM7/Content/Messages/Abbreviated_ASCII.htm) to an
-[ASCII](https://docs.novatel.com/OEM7/Content/Messages/ASCII.htm) or
-[Binary](https://docs.novatel.com/OEM7/Content/Messages/Binary.htm) command.
-Note that all fields, even optional ones, must be provided in the abbreviated ASCII string command.
-
-Run the resulting executable with the following command: `command_encoding.exe <path_to_json_db> <output_format> <abbreviated_ascii_command>`
 
 ### Command Decoding
 

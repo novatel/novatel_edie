@@ -1,5 +1,7 @@
 #include "novatel_edie/decoders/oem/commander.hpp"
 
+#include "novatel_edie/common/logger.hpp"
+
 #include "py_common/bindings_core.hpp"
 #include "py_common/exceptions.hpp"
 #include "py_oem/init_bindings.hpp"
@@ -20,6 +22,10 @@ void py_oem::init_novatel_commander(nb::module_& m)
                 if (!message_db) { message_db = py_oem::MessageDbSingleton::get(); };
                 message_db->Lock();
                 new (t) oem::Commander(message_db->core());
+                GetBaseLoggerManager()
+                    ->RegisterLogger("deprecation_warning")
+                    ->warn("Commander is deprecated. Decode the command with a CommandDecoder and encode the returned Message with "
+                           "to_ascii() or to_binary() instead.");
             },
             nb::arg("message_db") = nb::none()) // NOLINT(*.NewDeleteLeaks)
         .def(

@@ -81,3 +81,8 @@ oem_bindings.RxConfigHandler.__init__:
     \from typing_extensions import deprecated
     @deprecated("RxConfigHandler is deprecated. Decode RXCONFIG messages with a Parser, FileParser or Decoder and read RXCONFIG.embedded_message_data instead.")
     def __init__(self, message_db: common_bindings.MessageDatabase | None = None) -> None: ...
+
+oem_bindings.Commander.__init__:
+    \from typing_extensions import deprecated
+    @deprecated("Commander is deprecated. Decode the command with a CommandDecoder and encode the returned Message with to_ascii() or to_binary() instead.")
+    def __init__(self, message_db: common_bindings.MessageDatabase | None = None) -> None: ...

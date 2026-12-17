@@ -39,6 +39,8 @@ namespace novatel::edie::oem {
 //! \class Commander
 //! \brief Class to convert OEM abbreviated ASCII commands to full ASCII or
 //! BINARY commands.
+//! \deprecated Decode the command with CommandDecoder and encode the result
+//! with Encoder instead.
 //============================================================================
 class Commander
 {
