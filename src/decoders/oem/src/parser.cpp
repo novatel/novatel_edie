@@ -151,7 +151,17 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
             eStatus = clMyHeaderDecoder.Decode(pucMyFrameBufferPointer, stHeader_, stMetaData_);
             if (eStatus == STATUS::SUCCESS)
             {
-                if ((pclMyUserFilter != nullptr) && (!pclMyUserFilter->DoFiltering(stMetaData_))) { continue; }
+                // Store the original frame length before any potential decompression modifies it.
+                const auto origFrameLength = stMetaData_.uiLength;
+
+                if ((pclMyUserFilter != nullptr) && (!pclMyUserFilter->DoFiltering(stMetaData_)))
+                {
+                    if (peeked && clMyFramer.Flush(nullptr, origFrameLength) != origFrameLength)
+                    {
+                        pclMyLogger->error("Framer failed to flush {} peeked bytes", origFrameLength);
+                    }
+                    continue;
+                }
 
                 // Should we decompress this?
                 if (clMyRangeCmpFilter.DoFiltering(stMetaData_) && bMyDecompressRangeCmp)
@@ -161,6 +171,7 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
                     else
                     {
                         pclMyLogger->info("RangeDecompressor returned status {}", eStatus);
+                        if (peeked) { return STATUS::BUFFER_EMPTY; }
                         return eStatus;
                     }
                     // Continue if we succeeded.
@@ -177,15 +188,15 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
 
                 if (eStatus == STATUS::SUCCESS || eStatus == STATUS::NO_DEFINITION)
                 {
-                    if (peeked && clMyFramer.Flush(nullptr, stMetaData_.uiLength) != stMetaData_.uiLength)
+                    if (peeked && clMyFramer.Flush(nullptr, origFrameLength) != origFrameLength)
                     {
-                        pclMyLogger->error("Framer failed to flush {} peeked bytes", stMetaData_.uiLength);
+                        pclMyLogger->error("Framer failed to flush {} peeked bytes", origFrameLength);
                     }
                     return eStatus;
                 }
 
                 pclMyLogger->info("MessageDecoder returned status {}", eStatus);
-                if (bMyReturnUnknownBytes)
+                if (bMyReturnUnknownBytes && !peeked)
                 {
                     stMessageData_.pucMessageBody = nullptr;
                     stMessageData_.uiMessageBodyLength = 0;
@@ -195,7 +206,7 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
             else
             {
                 pclMyLogger->info("HeaderDecoder returned status {}", eStatus);
-                if (bMyReturnUnknownBytes)
+                if (bMyReturnUnknownBytes && !peeked)
                 {
                     stMessageData_.pucMessageHeader = nullptr;
                     stMessageData_.pucMessageBody = nullptr;
@@ -205,6 +216,8 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
                     return STATUS::UNKNOWN;
                 }
             }
+
+            if (peeked) { return STATUS::BUFFER_EMPTY; }
         }
         else if (eStatus == STATUS::INCOMPLETE || eStatus == STATUS::BUFFER_EMPTY) { return STATUS::BUFFER_EMPTY; }
         else { pclMyLogger->info("Framer returned status {}", eStatus); }

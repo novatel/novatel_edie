@@ -1406,6 +1406,19 @@ TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED_INCOMPLETE)
     this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
 }
 
+TYPED_TEST(AsciiFramerTest, PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Mock Framer for testing the FramerManager - Recognizes messages starting with "<log>" and ending with "</log>"
@@ -1550,6 +1563,31 @@ class OversizeMockFramer : public MockFramer
 };
 
 REGISTER_FRAMER(OversizeMockFramer, OversizeMockFramer, MetaDataStruct)
+
+// -------------------------------------------------------------------------------------------------------
+// Framer that keeps the FramerBase::GetFrame defaults, so the base class is responsible for unknown bytes
+// -------------------------------------------------------------------------------------------------------
+class BaseDefaultFramer : public FramerBase
+{
+  public:
+    BaseDefaultFramer() : FramerBase("base_default_framer") {}
+
+    void ResetState() override {}
+};
+
+TEST(FramerBaseTest, PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    BaseDefaultFramer clFramer;
+    ASSERT_EQ(clFramer.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, clFramer.Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    ASSERT_EQ(sizeof(aucData) - 1, clFramer.Flush(nullptr, MAX_ASCII_MESSAGE_LENGTH));
+}
 
 
 class FramerManagerTest : public ::testing::Test
@@ -2522,10 +2560,11 @@ TEST_F(FramerManagerTest, PEEK_SUCCESS_BUFFER_FULL)
     ASSERT_EQ(clOversizeManager.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
 
     constexpr uint32_t uiSmall = 10;
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
     MetaDataBase* stTestMetaData = nullptr;
-    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.Peek(pucMyTestFrameBuffer.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.Peek(pucPeek.get(), uiSmall, stTestMetaData));
     ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
-    ASSERT_TRUE(std::all_of(pucMyTestFrameBuffer.get(), pucMyTestFrameBuffer.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
 
     ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
     ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
@@ -2734,6 +2773,19 @@ TEST_F(FramerManagerTest, ASCII_PEEK_UNKNOWN)
     ASSERT_EQ(STATUS::UNKNOWN, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
     ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
     ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
     FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
 }
 
@@ -5252,6 +5304,43 @@ TEST_F(ParserTest, PARSER_DECODES_ABBREV_WITH_NO_RESPONSE_FOLLOWED_BY_INCOMPLETE
     EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::SUCCESS);
     EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
 }
+
+TEST_F(ParserTest, PARSER_PEEKED_HEADER_ONLY_KEEPS_BYTES)
+{
+    // A peeked frame that fails to decode must stay in the framer for a later retry instead of looping or returning UNKNOWN
+    MessageDataStruct messageData;
+    IntermediateHeader header;
+    CompositeField message;
+    MetaDataStruct metadata;
+    Parser parser(std::getenv("TEST_DATABASE_PATH"));
+    parser.SetReturnUnknownBytes(true);
+
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n";
+    ASSERT_EQ(parser.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
+    EXPECT_EQ(parser.Flush(), sizeof(aucData) - 1);
+}
+
+TEST_F(ParserTest, PARSER_PEEKED_FILTERED_OUT_IS_FLUSHED)
+{
+    // A peeked frame rejected by the user filter must be consumed, otherwise the same bytes are peeked on every call
+    MessageDataStruct messageData;
+    IntermediateHeader header;
+    CompositeField message;
+    MetaDataStruct metadata;
+    Parser parser(std::getenv("TEST_DATABASE_PATH"));
+    parser.SetReturnUnknownBytes(true);
+    auto clFilter = std::make_shared<Filter>();
+    clFilter->IncludeMessageId(43); // RANGE only, so BESTPOS (42) is filtered out
+    parser.SetFilter(clFilter);
+
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n";
+    ASSERT_EQ(parser.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+    EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::BUFFER_EMPTY);
+    EXPECT_EQ(parser.Flush(), 0);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Novatel Types Unit Tests

@@ -266,8 +266,8 @@ class FramerBase
     //! If the buffer begins with unknown bytes, it will return those bytes when
     //! SetReportUnknownBytes is true (the default). Otherwise pucFrameBuffer_ is not
     //! written, but stMetaData_.uiLength still reports the number of unknown bytes.
-    //! If the provided buffer is not large enough to contain the entire byte
-    //! sequence, it will copy as many bytes as possible.
+    //! Unknown bytes are truncated to fit in pucFrameBuffer_. If a frame does not fit,
+    //! it returns BUFFER_FULL and pucFrameBuffer_ is not written.
     //!
     //! \note This method uses stMetaData_.uiLength to store the size of the returned
     //! byte sequence, which may be different from the value set by GetFrame. Every
@@ -285,14 +285,12 @@ class FramerBase
         // Legacy OEM Framer does not necessarily set stMetaData_.uiLength to the buffer length for incomplete frames, so we set it here.
         if (status == STATUS::INCOMPLETE) { stMetaData_.uiLength = static_cast<uint32_t>(pclMyBuffer->size()); }
 
-        if (status == STATUS::BUFFER_FULL || (status == STATUS::INCOMPLETE && stMetaData_.uiLength > uiFrameBufferSize_))
+        bool bytesToCopy = stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes);
+        if (status == STATUS::BUFFER_FULL || (stMetaData_.uiLength > uiFrameBufferSize_ && bytesToCopy))
         {
             status = STATUS::BUFFER_FULL;
         }
-        else if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
-        {
-            pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength);
-        }
+        else if (bytesToCopy) { pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength); }
 
         ResetState();
         InitAttributes();
