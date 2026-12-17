@@ -284,8 +284,7 @@ constexpr uint32_t HEADER_BLOCK_SYSTEM_COUNT = 7;
 
 // Valid limits for various Reference/Differential Primary/Secondary Blocks
 constexpr int32_t SIG_RBLK_INVALID_PHR = -4194304;
-constexpr int32_t PSIG_RBLK_INVALID_DOPPLER = -33554432;
-constexpr int32_t SSIG_RBLK_INVALID_PSR = -524288;
+constexpr std::array<int32_t, 2> RBLK_INVALID_DOPPLER = {-(1 << 25), -(1 << 13)};
 constexpr int32_t SIG_DBLK_INVALID_PSR = -262144;
 constexpr int32_t SIG_DBLK_INVALID_PHR = -32768;
 
@@ -353,7 +352,6 @@ constexpr uint32_t SIGNALS_BITS = 16;
 // Valid limits for various Reference Primary/Secondary Blocks
 constexpr int32_t SIG_RBLK_INVALID_PHR = -4194304;
 constexpr std::array<int32_t, 2> RBLK_INVALID_DOPPLER = {-(1 << 27), -(1 << 15)};
-constexpr int32_t SSIG_RBLK_INVALID_PSR = -524288;
 
 // Bitfield sizes for the Measurement Block Header
 constexpr uint32_t MBLK_HDR_DATAFORMAT_FLAG_BITS = 1;
@@ -448,7 +446,7 @@ struct RangeCmpData
     uint8_t ucStdDevPsrAdr{0}; // This is a combination of two fields; PSR Std. and ADR std.
     uint8_t ucPrn{0};
     uint32_t uiLockTimeCNoGloFreq{0}; // This is a combination of two fields; Lock time (21b), C/No
-                                      // (5b), and GLONASS Frequency number (8b)
+                                      // (5b), and GLONASS Frequency number (6b)
     uint16_t usReserved{0};
 };
 
@@ -755,10 +753,9 @@ struct MeasurementSignalBlock
 //-----------------------------------------------------------------------
 struct LockTimeInfo
 {
-    double dMilliseconds{0.0};                           // The current running lock time for this observation.
-    double dLastBitfieldChangeMilliseconds{0.0};         // The last time (milliseconds from OEM header) lock time was updated.
-    uint8_t ucBits{std::numeric_limits<uint8_t>::max()}; // The last recorded bit pattern.
-    bool bAbsolute{false};                               // Is the lock time absolute or relative?
+    double dTimeOfLastLock{0.0}; // The estimated time the signal last became locked.
+    double dLastTime{-262145.0}; // The last time the signal was observed. Initially set to -lockTime[15] - 1 so that
+                                 // the first observation is always treated as an anchor point.
 };
 
 constexpr uint64_t MakeKey(SYSTEM system, uint32_t satellite, SIGNAL_TYPE signal, MEASUREMENT_SOURCE source)
