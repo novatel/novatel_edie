@@ -233,10 +233,14 @@ class FramerManager
 
         // stMetaData_ is not set when there is nothing to peek at
         if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { return status; }
+        // Legacy OEM Framer does not necessarily set stMetaData_.uiLength to the buffer length for incomplete frames, so we set it here.
         if (status == STATUS::INCOMPLETE) { stMetaData_->uiLength = static_cast<uint32_t>(pclMyFixedBuffer->size()); }
-        stMetaData_->uiLength = std::min(stMetaData_->uiLength, uiFrameBufferSize_);
 
-        if (stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
+        if (status == STATUS::BUFFER_FULL || (status == STATUS::INCOMPLETE && stMetaData_->uiLength > uiFrameBufferSize_))
+        {
+            status = STATUS::BUFFER_FULL;
+        }
+        else if (stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
         {
             pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength);
         }

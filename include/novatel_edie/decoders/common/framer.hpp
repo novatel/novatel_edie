@@ -281,11 +281,15 @@ class FramerBase
     {
         auto status = GetFrame(pucFrameBuffer_, uiFrameBufferSize_, stMetaData_, true);
 
+        if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { return status; }
+        // Legacy OEM Framer does not necessarily set stMetaData_.uiLength to the buffer length for incomplete frames, so we set it here.
         if (status == STATUS::INCOMPLETE) { stMetaData_.uiLength = static_cast<uint32_t>(pclMyBuffer->size()); }
-        else if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { stMetaData_.uiLength = 0; }
-        stMetaData_.uiLength = std::min(stMetaData_.uiLength, uiFrameBufferSize_);
 
-        if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
+        if (status == STATUS::BUFFER_FULL || (status == STATUS::INCOMPLETE && stMetaData_.uiLength > uiFrameBufferSize_))
+        {
+            status = STATUS::BUFFER_FULL;
+        }
+        else if (stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes))
         {
             pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength);
         }

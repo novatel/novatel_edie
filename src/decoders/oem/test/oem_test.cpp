@@ -1386,8 +1386,8 @@ TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED)
     auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
     MetaDataStruct stMetaData;
     ASSERT_EQ(STATUS::BUFFER_FULL, this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData));
-    ASSERT_EQ(uiSmall, stMetaData.uiLength);
-    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
     this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
 }
 
@@ -1400,15 +1400,9 @@ TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED_INCOMPLETE)
     auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
     MetaDataStruct stMetaData;
     const STATUS ePeek = this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData);
-    ASSERT_EQ(uiSmall, stMetaData.uiLength);
-    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
-
-    // Peek reports the status GetFrame gives on a fresh framer holding the same bytes (the standalone framers report BUFFER_FULL here, the legacy Framer INCOMPLETE)
-    TypeParam clFresh(std::make_shared<UCharFixedBuffer>());
-    ASSERT_EQ(uiPartial, clFresh.Write(aucData, uiPartial));
-    MetaDataStruct stFreshMetaData;
-    ASSERT_EQ(ePeek, clFresh.GetFrame(pucPeek.get(), uiSmall, stFreshMetaData));
-
+    ASSERT_EQ(STATUS::BUFFER_FULL, ePeek);
+    ASSERT_EQ(uiPartial, stMetaData.uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
     this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
 }
 
@@ -2352,7 +2346,7 @@ TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
 
     constexpr uint32_t uiUnknownBytes = 100;
     constexpr uint32_t uiFrameBufferSize = 8;
-    constexpr unsigned char ucCanary = 0xCD;
+    static constexpr unsigned char ucCanary = 0xCD;
 
     // No sync bytes for any OEM framer, so every byte is unknown
     std::array<unsigned char, uiUnknownBytes> aucData;
@@ -2530,8 +2524,8 @@ TEST_F(FramerManagerTest, PEEK_SUCCESS_BUFFER_FULL)
     constexpr uint32_t uiSmall = 10;
     MetaDataBase* stTestMetaData = nullptr;
     ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.Peek(pucMyTestFrameBuffer.get(), uiSmall, stTestMetaData));
-    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
-    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucMyTestFrameBuffer.get()));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucMyTestFrameBuffer.get(), pucMyTestFrameBuffer.get() + uiSmall, [](unsigned char c){ return c == 0; }));
 
     ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
     ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
@@ -2751,8 +2745,8 @@ TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED)
     auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
     MetaDataBase* stTestMetaData = nullptr;
     ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
-    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
-    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
     FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
 }
 
@@ -2765,8 +2759,8 @@ TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED_INCOMPLETE)
     auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
     MetaDataBase* stTestMetaData = nullptr;
     ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
-    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
-    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
     FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
 }
 
