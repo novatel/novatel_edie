@@ -30,7 +30,6 @@ Information on the `novatel_edie` [Python package can be found here](./python/re
   - [Piecewise Conversion](#piecewise-conversion)
   - [Adding Message Definitions](#adding-message-definitions)
   - [Decompressing Range Logs](#decompressing-range-logs)
-  - [Command Encoding](#command-encoding)
   - [Command Decoding](#command-decoding)
   - [Converting RXConfig Logs](#converting-rxconfig-logs)
   - [Accessing Message Fields](#accessing-message-fields)
