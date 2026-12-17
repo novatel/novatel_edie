@@ -24,9 +24,10 @@
 // ! \file parser.cpp
 // ===============================================================================
 
+#include "novatel_edie/decoders/oem/parser.hpp"
+
 #include <string_view>
 
-#include "novatel_edie/decoders/oem/parser.hpp"
 #include "novatel_edie/decoders/common/json_db_reader.hpp"
 
 using namespace novatel::edie;
@@ -116,7 +117,8 @@ Parser::ReadIntermediate(MessageDataStruct& stMessageData_, IntermediateHeader& 
             // Check if the last 3 characters contain a CRLF sequence (Abb ASCII framers might include an extra character after the CRLF)
             if (stMetaData_.uiLength >= 3)
             {
-                const auto trailingCrlf = std::string_view(reinterpret_cast<char*>(pucMyFrameBufferPointer) + stMetaData_.uiLength - 3, 3).find("\r\n");
+                const auto trailingCrlf =
+                    std::string_view(reinterpret_cast<char*>(pucMyFrameBufferPointer) + stMetaData_.uiLength - 3, 3).find("\r\n");
                 if (trailingCrlf != std::string_view::npos)
                 {
                     eStatus = STATUS::SUCCESS;
