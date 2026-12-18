@@ -47,7 +47,11 @@ Framer::Framer(std::shared_ptr<UCharFixedBuffer> buffer) : FramerBase("novatel_f
 STATUS
 Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase& stMetaData_, bool bMetadataOnly_)
 {
-    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
+    // Metadata-only callers (Peek, FramerManager) copy uiLength bytes from the start of the buffer, but a payload-only frame starts
+    // after the header.
+    if (bMetadataOnly_ && bMyPayloadOnly) { throw std::runtime_error("GetFrame(): payload-only mode is not supported with Peek or FramerManager"); }
+
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
 
     // Dereferencing the pointer in the loop is expensive, so we cache the reference here
     const auto& clInternalFrameBuffer = *pclMyBuffer;
@@ -285,7 +289,7 @@ Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, Me
                         stMetaData_.uiLength = uiMyExpectedPayloadLength;
                         if (!bMetadataOnly_)
                         {
-                            pclMyBuffer->erase_begin((uiMyExpectedMessageLength - uiMyExpectedPayloadLength) + OEM4_BINARY_CRC_LENGTH);
+                            pclMyBuffer->erase_begin(uiMyExpectedMessageLength - OEM4_BINARY_CRC_LENGTH - uiMyExpectedPayloadLength);
                             pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength);
                             pclMyBuffer->erase_begin(uiMyExpectedPayloadLength + OEM4_BINARY_CRC_LENGTH);
                         }

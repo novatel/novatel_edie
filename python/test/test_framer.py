@@ -857,6 +857,16 @@ def test_write_exceeding_max_num_bytes(helper: Helper):
     assert bytes_written <= helper.framer.available_space
 
 
+def test_no_report_unknown(helper):
+    helper.framer.report_unknown_bytes = False
+    data = b"xyz"
+    helper.write_bytes_to_framer(data)
+    frame, meta = helper.framer.get_frame()
+    assert frame == b""
+    assert meta.format == DECODE_FORMAT.UNKNOWN
+    assert meta.length == len(data)
+
+
 # -------------------------------------------------------------------------------------------------------
 # Multithreaded Framer Unit Tests
 # -------------------------------------------------------------------------------------------------------
@@ -936,3 +946,134 @@ def test_framers_keep_separate_metadata():
     # Assert
     assert meta.format == DECODE_FORMAT.ABB_ASCII
     assert frame == abbrev_header + abbrev_body
+
+
+# -------------------------------------------------------------------------------------------------------
+# Framer Peek Unit Tests
+# -------------------------------------------------------------------------------------------------------
+def test_oem_framer_peek_complete(helper):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    starting_available_space = helper.framer.available_space
+    helper.write_bytes_to_framer(data)
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.ASCII
+        assert meta.length == len(data)
+    assert helper.framer.available_space == starting_available_space - len(data)
+
+    helper.test_framer(DECODE_FORMAT.ASCII, len(data))
+    assert helper.framer.available_space == starting_available_space
+
+
+def test_oem_framer_peek_incomplete(helper):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1"
+    helper.write_bytes_to_framer(data)
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.ASCII
+        assert meta.length == len(data)
+
+    with pytest.raises(ne.IncompleteException):
+        helper.framer.get_frame()
+
+
+def test_oem_framer_peek_abbrev_ascii_complete(helper):
+    data = (b"<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+            b"<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]")
+    helper.write_bytes_to_framer(data)
+    expected_frame = data[:-6]  # Exclude the [COM1] prompt
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == expected_frame
+        assert meta.format == DECODE_FORMAT.ABB_ASCII
+        assert meta.length == len(expected_frame)
+
+    helper.test_framer(DECODE_FORMAT.ABB_ASCII, len(expected_frame))
+
+
+def test_oem_framer_peek_binary_complete(helper):
+    # "<binary BESTPOS log>"
+    data = bytes(
+        [0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74,
+         0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+         0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10,
+         0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F,
+         0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+         0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89])
+    helper.write_bytes_to_framer(data)
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.BINARY
+        assert meta.length == len(data)
+
+    helper.test_framer(DECODE_FORMAT.BINARY, len(data))
+
+
+def test_oem_framer_peek_binary_incomplete(helper):
+    # "<incomplete binary BESTPOS log>", first 40 bytes only
+    data = bytes(
+        [0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74,
+         0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+         0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10,
+         0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F,
+         0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00])
+    helper.write_bytes_to_framer(data)
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.BINARY
+        assert meta.length == len(data)
+
+    with pytest.raises(ne.IncompleteException):
+        helper.framer.get_frame()
+
+
+def test_oem_framer_peek_unknown(helper):
+    data = b"xyz"
+    helper.write_bytes_to_framer(data)
+    for _ in range(2):
+        frame, meta = helper.framer.peek()
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.UNKNOWN
+        assert meta.length == len(data)
+
+    helper.test_framer(DECODE_FORMAT.UNKNOWN, len(data))
+
+
+def test_oem_framer_peek_buffer_full(helper):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    helper.write_bytes_to_framer(data)
+    with pytest.raises(ne.BufferFullException):
+        helper.framer.peek(len(data) - 1)
+
+    # The frame must still be in the buffer after a failed peek
+    frame, meta = helper.framer.peek(len(data))
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_oem_framer_peek_empty(helper):
+    with pytest.raises(ne.BufferEmptyException):
+        helper.framer.peek()
+
+
+def test_oem_framer_peek_then_get_frame(helper):
+    first = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    second = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
+    helper.write_bytes_to_framer(first + second)
+
+    frame, meta = helper.framer.peek()
+    assert frame == first
+    assert meta.format == DECODE_FORMAT.ASCII
+
+    helper.test_framer(DECODE_FORMAT.ASCII, len(first))
+
+    # Peeking after a consumed frame sees the next frame
+    frame, meta = helper.framer.peek()
+    assert frame == second
+    assert meta.format == DECODE_FORMAT.ASCII
+
+    helper.test_framer(DECODE_FORMAT.ASCII, len(second))

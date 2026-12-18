@@ -16,4 +16,9 @@ if(NOT MSVC)
     target_compile_options(oem_test PRIVATE -Wno-deprecated-declarations)
 endif()
 
+# The test sources have more COFF sections than the default MSVC object format allows
+if(MSVC)
+    target_compile_options(oem_test PRIVATE /bigobj)
+endif()
+
 install(TARGETS ${TARGET_NAME} DESTINATION tests/novatel)

@@ -13,7 +13,7 @@ class PyFramerManager : public FramerManager
 
     bool GetReportUnknownBytes() { return bMyReportUnknownBytes; }
 
-    nb::tuple PyGetFrame(uint32_t buffer_size);
+    nb::tuple PyGetFrame(uint32_t buffer_size, bool peek = false);
 
     nb::tuple PyIterGetFrame();
 };

@@ -30,7 +30,7 @@ using namespace novatel::edie;
 
 [[nodiscard]] STATUS FramerBase::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase& stMetaData_, bool bMetadataOnly_)
 {
-    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
 
     // Dereferencing the shared pointer is expensive, so we cache the reference here
     const auto& clInternalFrameBuffer = *pclMyBuffer;
@@ -38,7 +38,7 @@ using namespace novatel::edie;
 
     // Helper to set metadata and handle unknown bytes
     auto handleUnknown = [&](uint32_t length) -> STATUS {
-        const auto toFlush = bMetadataOnly_ ? length : std::min(length, uiFrameBufferSize_);
+        const auto toFlush = std::min(length, uiFrameBufferSize_);
         stMetaData_.eFormat = DECODE_FORMAT::UNKNOWN;
         stMetaData_.uiLength = toFlush;
         if (!bMetadataOnly_) { HandleUnknownBytes(pucFrameBuffer_, toFlush); }

@@ -38,6 +38,10 @@ namespace novatel::edie::oem {
 //============================================================================
 class Framer : public FramerBase
 {
+  protected:
+    bool bMyFrameJson{false};
+    bool bMyPayloadOnly{false};
+
   private:
     NovAtelFrameState eMyFrameState{NovAtelFrameState::WAITING_FOR_SYNC};
 
@@ -98,7 +102,7 @@ class Framer : public FramerBase
     //
     //! \return An error code describing the result of framing.
     //!   SUCCESS: An OEM message frame was found.
-    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer.
+    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
     //!   UNKNOWN: The bytes returned are unknown.
     //!   INCOMPLETE: The framer found what could be an OEM message, but there
     //! are no more bytes in the internal buffer.
@@ -126,6 +130,27 @@ class Framer : public FramerBase
         uiMyByteCount = 0;
         uiMyCalculatedCrc32 = 0;
     };
+
+    //----------------------------------------------------------------------------
+    //! \brief Should the Framer look for JSON objects in provided bytes?
+    //! This setting can be extremely error-prone, as there is no CRC search or
+    //! sync bytes, just direct comparisons to '{' and '}' characters.
+    //
+    //! \param[in] bFrameJson_ true if the Framer should search for JSON objects.
+    //----------------------------------------------------------------------------
+    void SetFrameJson(const bool bFrameJson_) { bMyFrameJson = bFrameJson_; }
+
+    //----------------------------------------------------------------------------
+    //! \brief Should the Framer return only the message payload of messages and
+    //! discard the header?
+    //
+    //! \param[in] bPayloadOnly_ true if the Framer should discard message
+    //! headers.
+    //!
+    //! \note Not supported with Peek or FramerManager: both throw
+    //! std::runtime_error while this is set.
+    //----------------------------------------------------------------------------
+    void SetPayloadOnly(const bool bPayloadOnly_) { bMyPayloadOnly = bPayloadOnly_; }
 
     //----------------------------------------------------------------------------
     //! \brief A constructor for the Framer class.
