@@ -53,7 +53,8 @@ void py_oem::init_novatel_framer(nb::module_& m)
         .def_prop_rw("frame_json", &oem::PyFramer::GetFrameJson, &oem::PyFramer::SetFrameJson,
                      "Whether to detect, frame, and return messages in JSON format.")
         .def_prop_rw("payload_only", &oem::PyFramer::GetPayloadOnly, &oem::PyFramer::SetPayloadOnly,
-                     "Whether to frame and return only the payload of detected messages.")
+                     "Whether to frame and return only the payload of detected messages. Not supported with peek(), which raises "
+                     "RuntimeError while this is set.")
         .def_prop_rw("report_unknown_bytes", &oem::PyFramer::GetReportUnknownBytes, &oem::PyFramer::SetReportUnknownBytes,
                      "Whether to frame and return undecodable data.")
         .def_prop_ro("available_space", &oem::PyFramer::GetAvailableSpace,

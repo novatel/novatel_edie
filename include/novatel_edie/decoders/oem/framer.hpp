@@ -146,6 +146,9 @@ class Framer : public FramerBase
     //
     //! \param[in] bPayloadOnly_ true if the Framer should discard message
     //! headers.
+    //!
+    //! \note Not supported with Peek or FramerManager: both throw
+    //! std::runtime_error while this is set.
     //----------------------------------------------------------------------------
     void SetPayloadOnly(const bool bPayloadOnly_) { bMyPayloadOnly = bPayloadOnly_; }
 
