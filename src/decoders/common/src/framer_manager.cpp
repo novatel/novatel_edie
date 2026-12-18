@@ -112,7 +112,7 @@ FramerEntry* FramerManager::GetFramerEntry(const std::string framerName_)
 
 STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_, bool bMetadataOnly_)
 {
-    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
     if (pclMyFixedBuffer->empty()) { return STATUS::BUFFER_EMPTY; }
 
     STATUS eStatus = STATUS::UNKNOWN;

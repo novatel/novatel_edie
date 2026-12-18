@@ -30,7 +30,7 @@ using namespace novatel::edie;
 
 [[nodiscard]] STATUS FramerBase::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase& stMetaData_, bool bMetadataOnly_)
 {
-    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
 
     // Dereferencing the shared pointer is expensive, so we cache the reference here
     const auto& clInternalFrameBuffer = *pclMyBuffer;

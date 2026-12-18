@@ -132,7 +132,7 @@ class FramerBase
     //
     //! \return An error code describing the result of framing.
     //!   SUCCESS: A message frame was found.
-    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer.
+    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
     //!   UNKNOWN: The bytes returned are unknown.
     //!   INCOMPLETE: The framer found what could be a message, but there
     //! are no more bytes in the internal buffer.

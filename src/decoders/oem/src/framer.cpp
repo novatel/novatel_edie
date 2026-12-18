@@ -51,7 +51,7 @@ Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, Me
     // after the header.
     if (bMetadataOnly_ && bMyPayloadOnly) { throw std::runtime_error("GetFrame(): payload-only mode is not supported with Peek or FramerManager"); }
 
-    if (pucFrameBuffer_ == nullptr) { return STATUS::NULL_PROVIDED; }
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
 
     // Dereferencing the pointer in the loop is expensive, so we cache the reference here
     const auto& clInternalFrameBuffer = *pclMyBuffer;

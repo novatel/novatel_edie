@@ -102,7 +102,7 @@ class Framer : public FramerBase
     //
     //! \return An error code describing the result of framing.
     //!   SUCCESS: An OEM message frame was found.
-    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer.
+    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
     //!   UNKNOWN: The bytes returned are unknown.
     //!   INCOMPLETE: The framer found what could be an OEM message, but there
     //! are no more bytes in the internal buffer.

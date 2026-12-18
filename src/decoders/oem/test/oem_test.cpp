@@ -1432,6 +1432,30 @@ TEST_F(OEMFramerTest, PEEK_PAYLOAD_ONLY_THROWS)
     FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
 }
 
+// -------------------------------------------------------------------------------------------------------
+// Unit Tests For Every Framer
+// -------------------------------------------------------------------------------------------------------
+template <typename FramerType> class AllFramerTest : public FramerTest<FramerType>
+{
+};
+
+using AllFramerTypes = ::testing::Types<Framer, FramerAscii, FramerAbbAscii, FramerBinary, FramerBinaryShort, FramerAsciiShort>;
+TYPED_TEST_SUITE(AllFramerTest, AllFramerTypes, ::testing::internal::DefaultNameGenerator);
+
+TYPED_TEST(AllFramerTest, ZERO_SIZE_BUFFER)
+{
+    // Rejected before anything is read, so the metadata and the buffered bytes are left alone
+    constexpr unsigned char aucData[] = "xyz";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    unsigned char ucBuffer = 0;
+    MetaDataStruct stMetaData;
+    stMetaData.uiLength = 1234;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, this->pclMyFramer->GetFrame(&ucBuffer, 0, stMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, this->pclMyFramer->Peek(&ucBuffer, 0, stMetaData));
+    ASSERT_EQ(1234u, stMetaData.uiLength);
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Mock Framer for testing the FramerManager - Recognizes messages starting with "<log>" and ending with "</log>"
@@ -2594,6 +2618,21 @@ TEST_F(FramerManagerTest, PEEK_NULL_AND_EMPTY)
     ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->Peek(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
     EXPECT_EQ(&stSentinel, stTestMetaData);
     EXPECT_EQ(1234u, stSentinel.uiLength);
+}
+
+TEST_F(FramerManagerTest, ZERO_SIZE_BUFFER)
+{
+    // Unknown bytes can't be flushed into a zero-size buffer, so this must be rejected rather than reporting 0 unknown bytes
+    constexpr unsigned char aucData[] = "xyz";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    MetaDataBase stSentinel;
+    stSentinel.uiLength = 1234;
+    MetaDataBase* stTestMetaData = &stSentinel;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), 0, stTestMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->Peek(pucMyTestFrameBuffer.get(), 0, stTestMetaData));
+    EXPECT_EQ(&stSentinel, stTestMetaData);
+    EXPECT_EQ(1234u, stSentinel.uiLength);
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
 }
 
 TEST_F(FramerManagerTest, PEEK_DOES_NOT_REORDER_FRAMERS)
