@@ -28,7 +28,8 @@ import os
 import sys
 
 def _confirm_single_distribution():
-    installed_dists = importlib_metadata.packages_distributions().get("novatel_edie", [])
+    # The set of all novatel EDIE paths
+    installed_dists = set(importlib_metadata.packages_distributions().get("novatel_edie", []))
     if len(installed_dists) > 1:
         raise ImportError(
             "Multiple NovAtel EDIE distributions are installed "
