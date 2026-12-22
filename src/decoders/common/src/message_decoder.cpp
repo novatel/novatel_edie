@@ -26,6 +26,7 @@
 
 #include "novatel_edie/decoders/common/message_decoder.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <tuple>
@@ -710,6 +711,16 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
                 STATUS eStatus = DecodeAscii<Abbreviated>(*subFieldDefinitions->fieldInfo, sMessage_, newField);
                 if (eStatus != STATUS::SUCCESS) { return eStatus; }
             }
+            if (Abbreviated && uiArraySize == 0)
+            {
+                // An empty field array is followed by a blank "<" line, unless it was written on one line (e.g. a command).
+                // Consume the blank line, but not the CRLF that ends it, so that the end of the message can still be checked.
+                const auto skipSpaces = [&](size_t uiStart) {
+                    sMessage_.remove_prefix(std::min(sMessage_.find_first_not_of(ABBREV_ASCII_TOKEN_DELIM, uiStart), sMessage_.size()));
+                };
+                const size_t uiLineEnd = std::min(sMessage_.find_first_not_of(ABBREV_ASCII_TOKEN_DELIM), sMessage_.size());
+                if (sMessage_.substr(uiLineEnd, 3) == "\r\n<") { skipSpaces(uiLineEnd + 3); }
+            }
             clCompField_.SetFieldValue(*field, FieldArray(std::move(pvFieldArrayContainer), subFieldDefinitions->fieldInfo));
             break;
         }
@@ -920,6 +931,11 @@ MessageDecoderBase::Decode(const unsigned char* pucMessage_, CompositeField& stI
     // Decode the detected format
     if (stMetaData_.eFormat == DECODE_FORMAT::BINARY)
     {
+        // The frame must end exactly at the CRC, which the framer has already checked
+        if (uint64_t{stMetaData_.uiHeaderLength} + stMetaData_.uiBinaryMsgLength + BINARY_CRC_LENGTH != stMetaData_.uiLength)
+        {
+            return STATUS::MALFORMED_INPUT;
+        }
         if (msgFieldInfo.varFieldCount == 0)
         {
             if (stMetaData_.uiBinaryMsgLength < msgFieldInfo.fixedFieldBytes) { return STATUS::MALFORMED_INPUT; }
@@ -935,8 +951,21 @@ MessageDecoderBase::Decode(const unsigned char* pucMessage_, CompositeField& stI
     auto sMessage = std::string_view(reinterpret_cast<const char*>(pucMessage_), stMetaData_.uiLength - headerLength);
     switch (stMetaData_.eFormat)
     {
-    case DECODE_FORMAT::ASCII: return DecodeAscii<false>(msgFieldInfo, sMessage, stInterMessage_);
-    case DECODE_FORMAT::ABB_ASCII: return DecodeAscii<true>(msgFieldInfo, sMessage, stInterMessage_);
+    case DECODE_FORMAT::ASCII: {
+        const STATUS eStatus = DecodeAscii<false>(msgFieldInfo, sMessage, stInterMessage_);
+        if (eStatus != STATUS::SUCCESS) { return eStatus; }
+        // Only "*", the CRC (which the framer has already checked) and CRLF may follow the last field
+        const bool bComplete = sMessage.size() == 1 + ASCII_CRC_LENGTH + ASCII_FRAME_END.size() && sMessage.front() == ASCII_END_DELIM &&
+                               sMessage.substr(1 + ASCII_CRC_LENGTH) == ASCII_FRAME_END;
+        return bComplete ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT;
+    }
+    case DECODE_FORMAT::ABB_ASCII: {
+        const STATUS eStatus = DecodeAscii<true>(msgFieldInfo, sMessage, stInterMessage_);
+        if (eStatus != STATUS::SUCCESS) { return eStatus; }
+        // Only CRLF may follow the last field. Every line but the last ends in a space, so a frame cut off at an earlier line
+        // ending is rejected.
+        return sMessage == ASCII_FRAME_END ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT;
+    }
     case DECODE_FORMAT::JSON: {
         simdjson::dom::parser parser;
         simdjson::dom::element clJsonFields;

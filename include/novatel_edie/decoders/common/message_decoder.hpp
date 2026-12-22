@@ -61,6 +61,9 @@ class MessageDecoderBase
     static constexpr char ASCII_TOKEN_DELIM = ',';
     static constexpr char ABBREV_ASCII_END_DELIM = '\r';
     static constexpr char ABBREV_ASCII_TOKEN_DELIM = ' ';
+    static constexpr std::string_view ASCII_FRAME_END = "\r\n";
+    static constexpr size_t ASCII_CRC_LENGTH = 8;
+    static constexpr size_t BINARY_CRC_LENGTH = 4;
 
     template <bool Abbreviated> static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_)
     {
@@ -305,11 +308,11 @@ class MessageDecoderBase
     //! - bResponse: True for command responses. Responses supported for ASCII, ABB_ASCII, and BINARY only.
     //! - eFormat: ASCII, ABB_ASCII, BINARY, or JSON; Decode returns UNKNOWN for any other value.
     //! - uiLength: Length of the message frame, including any checksum and trailer.
-    //!   For JSON, this is the entire document length. Ignored for BINARY.
+    //!   For JSON, this is the entire document length.
     //! - uiBinaryMsgLength: Binary body length, excluding the header and frame CRC. Ignored for
     //!   ASCII, ABB_ASCII, and JSON.
-    //! - uiHeaderLength: Number of frame bytes before pucMessage_ for ASCII and ABB_ASCII; must not
-    //!   exceed uiLength. Set to zero for body-only input. Ignored for BINARY and JSON.
+    //! - uiHeaderLength: Number of frame bytes before pucMessage_; must not exceed uiLength. Set to
+    //!   zero for body-only input. Ignored for JSON.
     //! - usMessageId: Used to look up the message definition; OEM responses use a response definition.
     //! - uiMessageCrc: Used to look up the field definitions; if not found, the latest definitions are used.
     //!   Ignored for responses.
@@ -327,6 +330,13 @@ class MessageDecoderBase
     //
     //! \remark For ASCII, ABB_ASCII, and BINARY, Decode will return MALFORMED_INPUT when any message
     //! field is missing from the input buffer.
+    //
+    //! \remark The input must end with a complete frame terminator and nothing after it, or Decode
+    //! returns MALFORMED_INPUT. Checksums are not verified; that is the framer's job.
+    //! - BINARY: uiLength must equal uiHeaderLength + uiBinaryMsgLength + the 4-byte CRC.
+    //! - ASCII: the last field must be followed by exactly "*", the 8-character CRC, and "\r\n".
+    //! - ABB_ASCII: the last field must be followed by exactly "\r\n". The blank "<" line after an
+    //!   empty field array is part of the array, so it may come before that "\r\n".
     //
     //! \return An error code describing the result of decoding.
     //!   SUCCESS: The operation was successful.

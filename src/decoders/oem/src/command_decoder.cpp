@@ -282,8 +282,10 @@ STATUS CommandDecoder::Decode(const char* pcCommand_, const uint32_t uiCommandLe
     if (eParamsStatus != STATUS::SUCCESS) { return eParamsStatus; }
     if (uiParam != vParams.size()) { return STATUS::MALFORMED_INPUT; }
 
-    const std::string strParams = JoinAbbrevAsciiParams(vParams);
+    std::string strParams = JoinAbbrevAsciiParams(vParams);
     if (strParams.size() >= MAX_ASCII_MESSAGE_LENGTH) { return STATUS::BUFFER_FULL; }
+    // The decoder only accepts a complete frame, so end the parameters with CRLF
+    strParams += "\r\n";
 
     // Prime the metadata with information we already know
     MetaDataStruct stMetaData;
