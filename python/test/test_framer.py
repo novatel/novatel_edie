@@ -956,7 +956,8 @@ def test_oem_framer_peek_complete(helper):
     starting_available_space = helper.framer.available_space
     helper.write_bytes_to_framer(data)
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is True
         assert frame == data
         assert meta.format == DECODE_FORMAT.ASCII
         assert meta.length == len(data)
@@ -970,7 +971,8 @@ def test_oem_framer_peek_incomplete(helper):
     data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1"
     helper.write_bytes_to_framer(data)
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.ASCII
         assert meta.length == len(data)
@@ -985,12 +987,29 @@ def test_oem_framer_peek_abbrev_ascii_complete(helper):
     helper.write_bytes_to_framer(data)
     expected_frame = data[:-6]  # Exclude the [COM1] prompt
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is True
         assert frame == expected_frame
         assert meta.format == DECODE_FORMAT.ABB_ASCII
         assert meta.length == len(expected_frame)
 
     helper.test_framer(DECODE_FORMAT.ABB_ASCII, len(expected_frame))
+
+
+def test_oem_framer_peek_abbrev_ascii_end_of_buffer(helper):
+    # An abbreviated ASCII message has no end delimiter, so its end isn't known until the next bytes arrive
+    data = (b"<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+            b"<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n")
+    helper.write_bytes_to_framer(data)
+    frame, meta, known_complete = helper.framer.peek()
+    assert frame == data
+    assert known_complete is False
+
+    helper.write_bytes_to_framer(b"[COM1]")
+    frame, meta, known_complete = helper.framer.peek()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ABB_ASCII
+    assert known_complete is True
 
 
 def test_oem_framer_peek_binary_complete(helper):
@@ -1004,7 +1023,8 @@ def test_oem_framer_peek_binary_complete(helper):
          0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89])
     helper.write_bytes_to_framer(data)
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is True
         assert frame == data
         assert meta.format == DECODE_FORMAT.BINARY
         assert meta.length == len(data)
@@ -1022,7 +1042,8 @@ def test_oem_framer_peek_binary_incomplete(helper):
          0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00])
     helper.write_bytes_to_framer(data)
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.BINARY
         assert meta.length == len(data)
@@ -1035,7 +1056,8 @@ def test_oem_framer_peek_unknown(helper):
     data = b"xyz"
     helper.write_bytes_to_framer(data)
     for _ in range(2):
-        frame, meta = helper.framer.peek()
+        frame, meta, known_complete = helper.framer.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.UNKNOWN
         assert meta.length == len(data)
@@ -1050,7 +1072,8 @@ def test_oem_framer_peek_buffer_full(helper):
         helper.framer.peek(len(data) - 1)
 
     # The frame must still be in the buffer after a failed peek
-    frame, meta = helper.framer.peek(len(data))
+    frame, meta, known_complete = helper.framer.peek(len(data))
+    assert known_complete is True
     assert frame == data
     assert meta.format == DECODE_FORMAT.ASCII
 
@@ -1065,14 +1088,16 @@ def test_oem_framer_peek_then_get_frame(helper):
     second = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
     helper.write_bytes_to_framer(first + second)
 
-    frame, meta = helper.framer.peek()
+    frame, meta, known_complete = helper.framer.peek()
+    assert known_complete is True
     assert frame == first
     assert meta.format == DECODE_FORMAT.ASCII
 
     helper.test_framer(DECODE_FORMAT.ASCII, len(first))
 
     # Peeking after a consumed frame sees the next frame
-    frame, meta = helper.framer.peek()
+    frame, meta, known_complete = helper.framer.peek()
+    assert known_complete is True
     assert frame == second
     assert meta.format == DECODE_FORMAT.ASCII
 

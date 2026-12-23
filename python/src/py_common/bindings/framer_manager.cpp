@@ -22,8 +22,10 @@ nb::tuple PyFramerManager::PyGetFrame(uint32_t buffer_size, bool peek)
     if (status == STATUS::UNKNOWN || status == STATUS::SUCCESS || (status == STATUS::INCOMPLETE && peek))
     {
         auto frame_length = (status != STATUS::UNKNOWN || bMyReportUnknownBytes) ?  metadata->uiLength : 0;
-        auto metadata_copy = metadata->clone();
-        return nb::make_tuple(nb::bytes(buffer.data(), frame_length), nb::cast(metadata_copy.release(), nb::rv_policy::take_ownership));
+        nb::bytes frame(buffer.data(), frame_length);
+        nb::object metadata_copy = nb::cast(metadata->clone().release(), nb::rv_policy::take_ownership);
+        if (peek) { return nb::make_tuple(frame, metadata_copy, status == STATUS::SUCCESS); }
+        return nb::make_tuple(frame, metadata_copy);
     }
 
     py_common::throw_exception_from_failing_status(status);
@@ -101,7 +103,7 @@ void py_common::init_common_framer_manager(nb::module_& m)
             "peek",
             [](PyFramerManager& self, uint32_t buffer_size) { return self.PyGetFrame(buffer_size, /*peek=*/true); },
             "buffer_size"_a = MESSAGE_SIZE_MAX,
-             nb::sig("def peek(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData]"),
+             nb::sig("def peek(buffer_size = MAX_MESSAGE_LENGTH) -> tuple[bytes, MetaData, bool]"),
              R"doc(
             Peeks at the Framer Manager's buffer.
 
@@ -109,10 +111,16 @@ void py_common::init_common_framer_manager(nb::module_& m)
                 buffer_size: The maximum number of bytes to obtain.
 
             Returns:
-                If the buffer begins with a complete/partial frame, it returns the
-                framed data and metadata. If the buffer begins with unknown bytes,
-                it returns those bytes when report_unknown_bytes is True. In either
-                case, it does not consume the returned bytes from the internal buffer.
+                The peeked bytes, their metadata, and known_complete. If the buffer
+                begins with a complete/partial frame, the bytes are that frame. If it
+                begins with unknown bytes, they are those bytes when
+                report_unknown_bytes is True. The bytes are not consumed from the
+                internal buffer.
+
+                known_complete is True only if the bytes are a complete frame. It is
+                False for unknown bytes and for a frame that may be incomplete, such
+                as an abbreviated ASCII message at the end of the buffer, whose end
+                isn't known until more data arrives.
 
             Raises:
                 BufferEmptyException: There are no more bytes in the internal buffer.

@@ -38,7 +38,9 @@ using namespace novatel::edie::oem;
 
 // -------------------------------------------------------------------------------------------------------
 MessageDecoder::MessageDecoder(const MessageDatabase::Ptr& pclMessageDb_) : MessageDecoderBase("OEM", OEM4_FRAME_FORMAT, pclMessageDb_)
-{ InitOemFieldMaps(); }
+{
+    InitOemFieldMaps();
+}
 
 // -------------------------------------------------------------------------------------------------------
 void MessageDecoder::InitOemFieldMaps()

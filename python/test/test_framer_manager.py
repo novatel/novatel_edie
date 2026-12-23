@@ -733,7 +733,8 @@ def test_oem_framer_manager_peek_complete(oem_framer_manager):
     starting_available_space = oem_framer_manager.available_space
     oem_framer_manager.write(data)
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
         assert frame == data
         assert meta.format == DECODE_FORMAT.ASCII
         assert meta.length == len(data)
@@ -749,7 +750,8 @@ def test_oem_framer_manager_peek_incomplete(oem_framer_manager):
     data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1"
     oem_framer_manager.write(data)
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.ASCII
         assert meta.length == len(data)
@@ -764,7 +766,8 @@ def test_oem_framer_manager_peek_abbrev_ascii_complete(oem_framer_manager):
     oem_framer_manager.write(data)
     expected_frame = data[:-6]  # Exclude the [COM1] prompt
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
         assert frame == expected_frame
         assert meta.format == DECODE_FORMAT.ABB_ASCII
         assert meta.length == len(expected_frame)
@@ -772,6 +775,22 @@ def test_oem_framer_manager_peek_abbrev_ascii_complete(oem_framer_manager):
     frame, meta = oem_framer_manager.get_frame()
     assert frame == expected_frame
     assert meta.format == DECODE_FORMAT.ABB_ASCII
+
+
+def test_oem_framer_manager_peek_abbrev_ascii_end_of_buffer(oem_framer_manager):
+    # An abbreviated ASCII message has no end delimiter, so its end isn't known until the next bytes arrive
+    data = (b"<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+            b"<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n")
+    oem_framer_manager.write(data)
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert frame == data
+    assert known_complete is False
+
+    oem_framer_manager.write(b"[COM1]")
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ABB_ASCII
+    assert known_complete is True
 
 
 def test_oem_framer_manager_peek_binary_complete(oem_framer_manager):
@@ -785,7 +804,8 @@ def test_oem_framer_manager_peek_binary_complete(oem_framer_manager):
          0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89])
     oem_framer_manager.write(data)
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
         assert frame == data
         assert meta.format == DECODE_FORMAT.BINARY
         assert meta.length == len(data)
@@ -805,7 +825,8 @@ def test_oem_framer_manager_peek_binary_incomplete(oem_framer_manager):
          0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00])
     oem_framer_manager.write(data)
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.BINARY
         assert meta.length == len(data)
@@ -818,7 +839,8 @@ def test_oem_framer_manager_peek_unknown(oem_framer_manager):
     data = b"xyz"
     oem_framer_manager.write(data)
     for _ in range(2):
-        frame, meta = oem_framer_manager.peek()
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
         assert frame == data
         assert meta.format == DECODE_FORMAT.UNKNOWN
         assert meta.length == len(data)
@@ -835,7 +857,8 @@ def test_oem_framer_manager_peek_buffer_full(oem_framer_manager):
         oem_framer_manager.peek(len(data) - 1)
 
     # The frame must still be in the buffer after a failed peek
-    frame, meta = oem_framer_manager.peek(len(data))
+    frame, meta, known_complete = oem_framer_manager.peek(len(data))
+    assert known_complete is True
     assert frame == data
     assert meta.format == DECODE_FORMAT.ASCII
 
@@ -850,7 +873,8 @@ def test_oem_framer_manager_peek_then_get_frame(oem_framer_manager):
     second = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
     oem_framer_manager.write(first + second)
 
-    frame, meta = oem_framer_manager.peek()
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert known_complete is True
     assert frame == first
     assert meta.format == DECODE_FORMAT.ASCII
 
@@ -858,7 +882,8 @@ def test_oem_framer_manager_peek_then_get_frame(oem_framer_manager):
     assert frame == first
 
     # Peeking after a consumed frame sees the next frame
-    frame, meta = oem_framer_manager.peek()
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert known_complete is True
     assert frame == second
     assert meta.format == DECODE_FORMAT.ASCII
 
@@ -879,7 +904,8 @@ def test_framer_manager_peek_does_not_reorder_framers():
     framer_manager = ne.FramerManager(["OEM_ASCII", "OEM_BINARY"])
     framer_manager.write(data)
 
-    frame, meta = framer_manager.peek()
+    frame, meta, known_complete = framer_manager.peek()
+    assert known_complete is True
     assert frame == data
     assert meta.format == DECODE_FORMAT.BINARY
     assert framer_manager.active_framer_name == "OEM_ASCII"
