@@ -36,6 +36,8 @@
 
 using namespace novatel::edie;
 
+constexpr FrameFormat TEST_FRAME_FORMAT{',', '*', 11, ' ', '<', "< \r\n", "\r\n", 4};
+
 class MessageDecoderTypesTest : public ::testing::Test
 {
   protected:
@@ -43,7 +45,7 @@ class MessageDecoderTypesTest : public ::testing::Test
     {
       public:
         DecoderTester(MessageDatabase::Ptr pclMessageDb_, std::string family_ = "OEM")
-            : MessageDecoderBase(std::move(family_), std::move(pclMessageDb_))
+            : MessageDecoderBase(std::move(family_), TEST_FRAME_FORMAT, std::move(pclMessageDb_))
         {
         }
 

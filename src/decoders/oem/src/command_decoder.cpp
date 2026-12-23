@@ -265,7 +265,7 @@ STATUS CommandDecoder::Decode(const char* pcCommand_, const uint32_t uiCommandLe
     if (pclMyMsgDb == nullptr) { return STATUS::NO_DATABASE; }
 
     const std::string strCommand(pcCommand_, uiCommandLength_);
-    std::vector<std::string> vParams = SplitAbbrevAsciiParams(strCommand.substr(0, strCommand.find_first_of("\r\n")));
+    std::vector<std::string> vParams = SplitAbbrevAsciiParams(strCommand.substr(0, strCommand.find_first_of(OEM4_FRAME_END)));
     if (vParams.empty()) { return STATUS::MALFORMED_INPUT; }
 
     const std::string strCmdName = UppercaseAbbrevAsciiParam(vParams.front());
@@ -285,7 +285,7 @@ STATUS CommandDecoder::Decode(const char* pcCommand_, const uint32_t uiCommandLe
     std::string strParams = JoinAbbrevAsciiParams(vParams);
     if (strParams.size() >= MAX_ASCII_MESSAGE_LENGTH) { return STATUS::BUFFER_FULL; }
     // The decoder only accepts a complete frame, so end the parameters with CRLF
-    strParams += "\r\n";
+    strParams += OEM4_FRAME_END;
 
     // Prime the metadata with information we already know
     MetaDataStruct stMetaData;

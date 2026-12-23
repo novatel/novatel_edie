@@ -488,22 +488,22 @@ static STATUS DecodeStringAsciiArray(std::string& sDecodedValue_, std::string_vi
 template <bool Abbreviated>
 STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::string_view& sMessage_, CompositeField& clCompField_) const
 {
-    constexpr auto tokenDelimiter = Abbreviated ? ABBREV_ASCII_TOKEN_DELIM : ASCII_TOKEN_DELIM;
-    constexpr auto endDelimiter = Abbreviated ? ABBREV_ASCII_END_DELIM : ASCII_END_DELIM;
+    const char tokenDelimiter = Abbreviated ? stMyFrameFormat.abbrevAsciiTokenDelimiter : stMyFrameFormat.asciiTokenDelimiter;
+    const char endDelimiter = Abbreviated ? stMyFrameFormat.frameEnd.front() : stMyFrameFormat.asciiEndDelimiter;
 
     const auto prepareToken = [&](bool needsDelimiter) {
         if constexpr (Abbreviated)
         {
-            const auto start = sMessage_.find_first_not_of(ABBREV_ASCII_FORMATTING);
+            const auto start = sMessage_.find_first_not_of(stMyFrameFormat.abbrevAsciiFormatting);
             if (start == std::string_view::npos || (needsDelimiter && start == 0)) { return false; }
             sMessage_.remove_prefix(start);
         }
         else
         {
-            if (sMessage_.empty() || sMessage_.front() == ASCII_END_DELIM) { return false; }
+            if (sMessage_.empty() || sMessage_.front() == endDelimiter) { return false; }
             if (needsDelimiter)
             {
-                if (sMessage_.front() != ASCII_TOKEN_DELIM) { return false; }
+                if (sMessage_.front() != tokenDelimiter) { return false; }
                 sMessage_.remove_prefix(1);
             }
         }
@@ -520,7 +520,7 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
         }
         needsDelimiter = true;
 
-        size_t tokenEnd = FindFirstAsciiTokenDelimiter<Abbreviated>(sMessage_);
+        size_t tokenEnd = FindFirstAsciiTokenDelimiter(sMessage_, tokenDelimiter, endDelimiter);
         const auto sField = sMessage_.substr(0, tokenEnd);
 
         switch (field->type)
@@ -655,7 +655,7 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
                 for (uint32_t i = 0; i < uiArraySize; i++)
                 {
                     if (i > 0 && !prepareToken(true)) { return STATUS::MALFORMED_INPUT; }
-                    tokenEnd = FindFirstAsciiTokenDelimiter<Abbreviated>(sMessage_);
+                    tokenEnd = FindFirstAsciiTokenDelimiter(sMessage_, tokenDelimiter, endDelimiter);
                     try
                     {
                         DecodeAsciiField(*field, sMessage_.substr(0, tokenEnd), clCompField_, i);
@@ -713,13 +713,15 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
             }
             if (Abbreviated && uiArraySize == 0)
             {
-                // An empty field array is followed by a blank "<" line, unless it was written on one line (e.g. a command).
-                // Consume the blank line, but not the CRLF that ends it, so that the end of the message can still be checked.
-                const auto skipSpaces = [&](size_t uiStart) {
-                    sMessage_.remove_prefix(std::min(sMessage_.find_first_not_of(ABBREV_ASCII_TOKEN_DELIM, uiStart), sMessage_.size()));
-                };
-                const size_t uiLineEnd = std::min(sMessage_.find_first_not_of(ABBREV_ASCII_TOKEN_DELIM), sMessage_.size());
-                if (sMessage_.substr(uiLineEnd, 3) == "\r\n<") { skipSpaces(uiLineEnd + 3); }
+                // An empty field array is followed by a blank "<" line unless it was written on one line (e.g. a command).
+                const auto& frameEnd = stMyFrameFormat.frameEnd;
+                const size_t uiLineEnd = std::min(sMessage_.find_first_not_of(tokenDelimiter), sMessage_.size());
+                const size_t uiSyncIndex = uiLineEnd + frameEnd.size();
+                if (sMessage_.substr(uiLineEnd, frameEnd.size()) == frameEnd && uiSyncIndex < sMessage_.size() &&
+                    sMessage_[uiSyncIndex] == stMyFrameFormat.abbrevAsciiSync)
+                {
+                    sMessage_.remove_prefix(std::min(sMessage_.find_first_not_of(tokenDelimiter, uiSyncIndex + 1), sMessage_.size()));
+                }
             }
             clCompField_.SetFieldValue(*field, FieldArray(std::move(pvFieldArrayContainer), subFieldDefinitions->fieldInfo));
             break;
@@ -931,8 +933,7 @@ MessageDecoderBase::Decode(const unsigned char* pucMessage_, CompositeField& stI
     // Decode the detected format
     if (stMetaData_.eFormat == DECODE_FORMAT::BINARY)
     {
-        // The frame must end exactly at the CRC, which the framer has already checked
-        if (uint64_t{stMetaData_.uiHeaderLength} + stMetaData_.uiBinaryMsgLength + BINARY_CRC_LENGTH != stMetaData_.uiLength)
+        if (uint64_t{stMetaData_.uiHeaderLength} + stMetaData_.uiBinaryMsgLength + stMyFrameFormat.binaryTrailerLength != stMetaData_.uiLength)
         {
             return STATUS::MALFORMED_INPUT;
         }
@@ -954,17 +955,18 @@ MessageDecoderBase::Decode(const unsigned char* pucMessage_, CompositeField& stI
     case DECODE_FORMAT::ASCII: {
         const STATUS eStatus = DecodeAscii<false>(msgFieldInfo, sMessage, stInterMessage_);
         if (eStatus != STATUS::SUCCESS) { return eStatus; }
-        // Only "*", the CRC (which the framer has already checked) and CRLF may follow the last field
-        const bool bComplete = sMessage.size() == 1 + ASCII_CRC_LENGTH + ASCII_FRAME_END.size() && sMessage.front() == ASCII_END_DELIM &&
-                               sMessage.substr(1 + ASCII_CRC_LENGTH) == ASCII_FRAME_END;
+        // Only the trailer follows the last field
+        const auto& frameEnd = stMyFrameFormat.frameEnd;
+        const bool bComplete = sMessage.size() == stMyFrameFormat.asciiTrailerLength && sMessage.size() > frameEnd.size() &&
+                               sMessage.front() == stMyFrameFormat.asciiEndDelimiter &&
+                               sMessage.substr(sMessage.size() - frameEnd.size()) == frameEnd;
         return bComplete ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT;
     }
     case DECODE_FORMAT::ABB_ASCII: {
         const STATUS eStatus = DecodeAscii<true>(msgFieldInfo, sMessage, stInterMessage_);
         if (eStatus != STATUS::SUCCESS) { return eStatus; }
-        // Only CRLF may follow the last field. Every line but the last ends in a space, so a frame cut off at an earlier line
-        // ending is rejected.
-        return sMessage == ASCII_FRAME_END ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT;
+        // Only the frame end follows the last field
+        return sMessage == stMyFrameFormat.frameEnd ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT;
     }
     case DECODE_FORMAT::JSON: {
         simdjson::dom::parser parser;

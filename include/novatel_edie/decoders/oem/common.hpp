@@ -76,6 +76,21 @@ constexpr uint16_t OEM4_SHORT_BINARY_HEADER_LENGTH = 12;
 constexpr uint8_t OEM4_PROPRIETARY_BINARY_SYNC2 = 0x45;
 
 //-----------------------------------------------------------------------
+// OEM4 frame format, as the message decoder sees it
+//-----------------------------------------------------------------------
+constexpr std::string_view OEM4_FRAME_END = "\r\n";
+constexpr FrameFormat OEM4_FRAME_FORMAT{
+    OEM4_ASCII_FIELD_SEPARATOR,                                                       // asciiTokenDelimiter
+    OEM4_ASCII_CRC_DELIMITER,                                                         // asciiEndDelimiter
+    sizeof(OEM4_ASCII_CRC_DELIMITER) + OEM4_ASCII_CRC_LENGTH + OEM4_FRAME_END.size(), // asciiTrailerLength
+    OEM4_ABBREV_ASCII_SEPARATOR,                                                      // abbrevAsciiTokenDelimiter
+    OEM4_ABBREV_ASCII_SYNC,                                                           // abbrevAsciiSync
+    ABBREV_ASCII_FORMATTING,                                                          // abbrevAsciiFormatting
+    OEM4_FRAME_END,                                                                   // frameEnd
+    OEM4_BINARY_CRC_LENGTH,                                                           // binaryTrailerLength
+};
+
+//-----------------------------------------------------------------------
 //! \enum HEADER_TYPE
 //! \brief The kind of header an OEM message is framed with, as recorded by its
 //!     message definition in the database.

@@ -57,23 +57,12 @@ namespace novatel::edie {
 class MessageDecoderBase
 {
   private:
-    static constexpr char ASCII_END_DELIM = '*';
-    static constexpr char ASCII_TOKEN_DELIM = ',';
-    static constexpr char ABBREV_ASCII_END_DELIM = '\r';
-    static constexpr char ABBREV_ASCII_TOKEN_DELIM = ' ';
-    static constexpr std::string_view ASCII_FRAME_END = "\r\n";
-    static constexpr size_t ASCII_CRC_LENGTH = 8;
-    static constexpr size_t BINARY_CRC_LENGTH = 4;
-
-    template <bool Abbreviated> static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_)
+    static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_, const char tokenDelimiter_, const char endDelimiter_)
     {
-        constexpr char tokenDelimiter = Abbreviated ? ABBREV_ASCII_TOKEN_DELIM : ASCII_TOKEN_DELIM;
-        constexpr char endDelimiter = Abbreviated ? ABBREV_ASCII_END_DELIM : ASCII_END_DELIM;
-
         size_t i = 0;
         for (; i < sMessage_.size(); i++)
         {
-            if (sMessage_[i] == tokenDelimiter || sMessage_[i] == endDelimiter) { return i; }
+            if (sMessage_[i] == tokenDelimiter_ || sMessage_[i] == endDelimiter_) { return i; }
         }
         return i;
     }
@@ -88,6 +77,7 @@ class MessageDecoderBase
     EnumDefinition::ConstPtr vMyGpsTimeStatusDefinitions{nullptr};
 
     std::string sMyExpectedMessageFamily;
+    FrameFormat stMyFrameFormat;
 
     std::function<size_t(const size_t, const uintptr_t, const uintptr_t)> fMyAlignmentFunc = MessageDatabase::NoAlign;
 
@@ -254,10 +244,11 @@ class MessageDecoderBase
     //! \brief A constructor for the MessageDecoderBase class.
     //
     //! \param[in] expectedMessageFamily_ The expected message family for the encoder.
+    //! \param[in] stFrameFormat_ The delimiters and trailer lengths of the family's frames.
     //! \param[in] pclMessageDb_ A pointer to a MessageDatabase object. Defaults to nullptr.
     //----------------------------------------------------------------------------
-    MessageDecoderBase(std::string expectedMessageFamily_, MessageDatabase::Ptr pclMessageDb_ = nullptr)
-        : sMyExpectedMessageFamily(std::move(expectedMessageFamily_)), pclMyMsgDb(std::move(pclMessageDb_))
+    MessageDecoderBase(std::string expectedMessageFamily_, const FrameFormat& stFrameFormat_, MessageDatabase::Ptr pclMessageDb_ = nullptr)
+        : sMyExpectedMessageFamily(std::move(expectedMessageFamily_)), stMyFrameFormat(stFrameFormat_), pclMyMsgDb(std::move(pclMessageDb_))
     {
         const auto it = MessageDatabase::GetAlignmentFunctions().find(sMyExpectedMessageFamily);
         if (it != MessageDatabase::GetAlignmentFunctions().end()) { fMyAlignmentFunc = it->second; }
@@ -331,12 +322,12 @@ class MessageDecoderBase
     //! \remark For ASCII, ABB_ASCII, and BINARY, Decode will return MALFORMED_INPUT when any message
     //! field is missing from the input buffer.
     //
-    //! \remark The input must end with a complete frame terminator and nothing after it, or Decode
-    //! returns MALFORMED_INPUT. Checksums are not verified; that is the framer's job.
-    //! - BINARY: uiLength must equal uiHeaderLength + uiBinaryMsgLength + the 4-byte CRC.
-    //! - ASCII: the last field must be followed by exactly "*", the 8-character CRC, and "\r\n".
-    //! - ABB_ASCII: the last field must be followed by exactly "\r\n". The blank "<" line after an
-    //!   empty field array is part of the array, so it may come before that "\r\n".
+    //! \remark The input must end with a complete trailer, as given by the FrameFormat, and nothing
+    //! after it, or Decode returns MALFORMED_INPUT. Checksums are not verified; that is the framer's job.
+    //! - BINARY: uiLength must equal uiHeaderLength + uiBinaryMsgLength + binaryTrailerLength.
+    //! - ASCII: the last field must be followed by asciiTrailerLength bytes, starting with
+    //!   asciiEndDelimiter and ending with frameEnd (for OEM, "*", the 8-character CRC, and "\r\n").
+    //! - ABB_ASCII: the last field must be followed by exactly frameEnd.
     //
     //! \return An error code describing the result of decoding.
     //!   SUCCESS: The operation was successful.

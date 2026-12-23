@@ -34,7 +34,7 @@ using namespace novatel::edie::oem;
 static std::string TerminateCommandParams(std::string strParams_)
 {
     strParams_.erase(strParams_.find_last_not_of(" \r\n") + 1);
-    return strParams_ + "\r\n";
+    return strParams_ + std::string(OEM4_FRAME_END);
 }
 
 // -------------------------------------------------------------------------------------------------------
