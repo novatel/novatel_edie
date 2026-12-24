@@ -711,16 +711,19 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
                 STATUS eStatus = DecodeAscii<Abbreviated>(*subFieldDefinitions->fieldInfo, sMessage_, newField);
                 if (eStatus != STATUS::SUCCESS) { return eStatus; }
             }
-            if (Abbreviated && uiArraySize == 0)
+            if constexpr (Abbreviated)
             {
-                // An empty field array is followed by a blank "<" line unless it was written on one line (e.g. a command).
-                const auto& frameEnd = stMyFrameFormat.frameEnd;
-                const size_t uiLineEnd = std::min(sMessage_.find_first_not_of(tokenDelimiter), sMessage_.size());
-                const size_t uiSyncIndex = uiLineEnd + frameEnd.size();
-                if (sMessage_.substr(uiLineEnd, frameEnd.size()) == frameEnd && uiSyncIndex < sMessage_.size() &&
-                    sMessage_[uiSyncIndex] == stMyFrameFormat.abbrevAsciiSync)
+                if (uiArraySize == 0)
                 {
-                    sMessage_.remove_prefix(std::min(sMessage_.find_first_not_of(tokenDelimiter, uiSyncIndex + 1), sMessage_.size()));
+                    // An empty field array is followed by a blank "<" line unless it was written on one line (e.g. a command).
+                    const auto& frameEnd = stMyFrameFormat.frameEnd;
+                    const size_t uiLineEnd = std::min(sMessage_.find_first_not_of(tokenDelimiter), sMessage_.size());
+                    const size_t uiSyncIndex = uiLineEnd + frameEnd.size();
+                    if (sMessage_.substr(uiLineEnd, frameEnd.size()) == frameEnd && uiSyncIndex < sMessage_.size() &&
+                        sMessage_[uiSyncIndex] == stMyFrameFormat.abbrevAsciiSync)
+                    {
+                        sMessage_.remove_prefix(std::min(sMessage_.find_first_not_of(tokenDelimiter, uiSyncIndex + 1), sMessage_.size()));
+                    }
                 }
             }
             clCompField_.SetFieldValue(*field, FieldArray(std::move(pvFieldArrayContainer), subFieldDefinitions->fieldInfo));
