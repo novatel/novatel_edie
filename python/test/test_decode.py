@@ -198,7 +198,7 @@ def compare_with_floating_point(item1, item2) -> bool:
         id="BESTPOS Binary Unknown Enum"
     ),
     pytest.param(
-        b'#RANGECMP2A,USB1,0,66.5,FINESTEERING,2378,227093.000,03000020,1fe3,32768;5,ffffffffff*58bf791d',
+        b'#RANGECMP2A,USB1,0,66.5,FINESTEERING,2378,227093.000,03000020,1fe3,32768;5,ffffffffff*58bf791d\r\n',
         oem.messages.RANGECMP2,
         ['range_data_length', 'range_data'],
         [
@@ -208,7 +208,7 @@ def compare_with_floating_point(item1, item2) -> bool:
         id="RANGECMP2"
     ),
     pytest.param(
-        b'#RANGEA,USB1,0,66.0,FINESTEERING,2378,230219.000,03000020,5103,32768;1,27,0,24627698.557,0.246,-129419430.405069,0.014,3666.953,42.6,344.455,0810dc04*1d271f23',
+        b'#RANGEA,USB1,0,66.0,FINESTEERING,2378,230219.000,03000020,5103,32768;1,27,0,24627698.557,0.246,-129419430.405069,0.014,3666.953,42.6,344.455,0810dc04*1d271f23\r\n',
         oem.messages.RANGE,
         ['obs_length', 'obs'],
         [
@@ -232,7 +232,7 @@ def test_field_names_and_values(
     assert compare_with_floating_point(values, exp_values), f"Expected values: {exp_values}, but got: {values}"
 
 @pytest.mark.parametrize("data, exp_name, exp_id, exp_string, exp_enum", [pytest.param(
-        b'#FRESETR,COM1,0,73.0,UNKNOWN,0,0.000,00000000,06e5,0;OK*55c70910',
+        b'#FRESETR,COM1,0,73.0,UNKNOWN,0,0.000,00000000,06e5,0;OK*55c70910\r\n',
         'FRESET',
         1,
         'OK',

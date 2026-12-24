@@ -86,11 +86,8 @@ template <size_t HeaderLength, size_t MessageLengthIndex, typename MessageLength
         using Result = FindFrameEndResult;
         const auto& clFrameBuffer = *pclMyBuffer;
         const auto uiBufferSize = clFrameBuffer.size();
-        if (uiBufferSize < HeaderLength)
-        {
-            return uiBufferSize < OEM4_BINARY_SYNC_LENGTH ? Result{Result::Status::INCOMPLETE, DECODE_FORMAT::UNKNOWN, start}
-                                                          : Result{Result::Status::INCOMPLETE, DECODE_FORMAT::BINARY, uiBufferSize};
-        }
+        // FindSync accepts a partial sync at the end of the buffer, so even a partial sync is reported as BINARY
+        if (uiBufferSize < HeaderLength) { return Result{Result::Status::INCOMPLETE, DECODE_FORMAT::BINARY, uiBufferSize}; }
         const size_t uiTotalMessageLength =
             HeaderLength + clFrameBuffer.template read_value<MessageLengthT>(MessageLengthIndex) + OEM4_BINARY_CRC_LENGTH;
         if (uiTotalMessageLength > MaxMessageLength) { return {Result::Status::INVALID, DECODE_FORMAT::UNKNOWN, OEM4_BINARY_SYNC_LENGTH}; }

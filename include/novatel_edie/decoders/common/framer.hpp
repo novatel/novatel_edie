@@ -55,6 +55,7 @@ class FramerBase
             INVALID     // The buffer size exceeded the max message length before finding a complete frame
         };
         Status eStatus{Status::INVALID};
+        // Must not be UNKNOWN if eStatus is INCOMPLETE: UNKNOWN is reserved for bytes that can be discarded
         DECODE_FORMAT eFormat{DECODE_FORMAT::UNKNOWN};
 
         // If eStatus is COMPLETE, RESPONSE, or INVALID, then uiIndex stores the index following the last byte
@@ -77,8 +78,6 @@ class FramerBase
     uint32_t uiMyExpectedMessageLength{0U};
 
     bool bMyReportUnknownBytes{true};
-    bool bMyPayloadOnly{false};
-    bool bMyFrameJson{false};
 
     //----------------------------------------------------------------------------
     //! \brief Check if the provided position is a CRLF (carriage return and line feed).
@@ -134,10 +133,13 @@ class FramerBase
     //
     //! \return An error code describing the result of framing.
     //!   SUCCESS: A message frame was found.
-    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer.
-    //!   UNKNOWN: The bytes returned are unknown.
+    //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
+    //!   UNKNOWN: The bytes returned can't be part of any frame, so they can be
+    //! discarded. stMetaData_.eFormat is UNKNOWN.
     //!   INCOMPLETE: The framer found what could be a message, but there
-    //! are no more bytes in the internal buffer.
+    //! are no more bytes in the internal buffer. stMetaData_.eFormat is the
+    //! candidate frame's format, never UNKNOWN, even if only part of its sync
+    //! has been read.
     //!   BUFFER_EMPTY: There are no more bytes in the internal buffer.
     //!   BUFFER_FULL: The frame found is larger than uiFrameBufferSize_ bytes.
     //----------------------------------------------------------------------------
@@ -164,11 +166,7 @@ class FramerBase
     void HandleUnknownBytes(unsigned char* pucBuffer_, size_t count_)
     {
         count_ = std::min(count_, pclMyBuffer->size());
-
-        if (count_ == 0) { return; }
-
         if (bMyReportUnknownBytes && pucBuffer_ != nullptr) { pclMyBuffer->copy_out(pucBuffer_, count_); }
-
         pclMyBuffer->erase_begin(count_);
         InitAttributes();
         ResetState();
@@ -219,24 +217,6 @@ class FramerBase
     void SetLoggerLevel(const spdlog::level::level_enum eLevel_) const { pclMyLogger->set_level(eLevel_); }
 
     //----------------------------------------------------------------------------
-    //! \brief Should the Framer look for JSON objects in provided bytes?
-    //! This setting can be extremely error-prone, as there is no CRC search or
-    //! sync bytes, just direct comparisons to '{' and '}' characters.
-    //
-    //! \param[in] bFrameJson_ true if the Framer should search for JSON objects.
-    //----------------------------------------------------------------------------
-    void SetFrameJson(const bool bFrameJson_) { bMyFrameJson = bFrameJson_; }
-
-    //----------------------------------------------------------------------------
-    //! \brief Should the Framer return only the message payload of messages and
-    //! discard the header?
-    //
-    //! \param[in] bPayloadOnly_ true if the Framer should discard message
-    //! headers.
-    //----------------------------------------------------------------------------
-    void SetPayloadOnly(const bool bPayloadOnly_) { bMyPayloadOnly = bPayloadOnly_; }
-
-    //----------------------------------------------------------------------------
     //! \brief Configure the framer to return unknown bytes in the provided
     //! buffer.
     //
@@ -274,7 +254,7 @@ class FramerBase
     //! \brief Get the number of bytes currently available in the internal buffer.
     //!
     //! \return The number of bytes available in the internal circular buffer.
-    //------------------------------------------------------------------------------
+    //----------------------------------------------------------------------------
     [[nodiscard]] size_t GetAvailableSpace() const { return pclMyBuffer->available_space(); }
 
     //----------------------------------------------------------------------------
@@ -283,6 +263,40 @@ class FramerBase
     //! \return The maximum number of bytes the framer will search through when looking for sync bytes.
     //----------------------------------------------------------------------------
     [[nodiscard]] static constexpr size_t GetMaxLookaheadBytes() noexcept { return MAX_LOOKAHEAD_BYTES; }
+
+    //----------------------------------------------------------------------------
+    //! \brief Get the next frame from the internal buffer without consuming it. If
+    //! the candidate frame is not yet complete, it will return the incomplete frame.
+    //! If the buffer begins with unknown bytes, it will return those bytes when
+    //! SetReportUnknownBytes is true (the default). Otherwise pucFrameBuffer_ is not
+    //! written, but stMetaData_.uiLength still reports the number of unknown bytes.
+    //! Unknown bytes are truncated to fit in pucFrameBuffer_. If a frame does not fit,
+    //! it returns BUFFER_FULL and pucFrameBuffer_ is not written.
+    //!
+    //! \note This method uses stMetaData_.uiLength to store the size of the returned
+    //! byte sequence, which may be different from the value set by GetFrame. Every
+    //! other field of stMetaData_ is set by GetFrame, except for BUFFER_EMPTY and
+    //! NULL_PROVIDED, which return before GetFrame sets any field.
+    //!
+    //! \return An error code describing the result of framing.
+    //! \see GetFrame
+    //----------------------------------------------------------------------------
+    [[nodiscard]] STATUS Peek(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase& stMetaData_)
+    {
+        auto status = GetFrame(pucFrameBuffer_, uiFrameBufferSize_, stMetaData_, true);
+
+        if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { return status; }
+        // Legacy OEM Framer does not necessarily set stMetaData_.uiLength to the buffer length for incomplete frames, so we set it here.
+        if (status == STATUS::INCOMPLETE) { stMetaData_.uiLength = static_cast<uint32_t>(pclMyBuffer->size()); }
+
+        bool bytesToCopy = stMetaData_.uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes);
+        if (status == STATUS::BUFFER_FULL || (stMetaData_.uiLength > uiFrameBufferSize_ && bytesToCopy)) { status = STATUS::BUFFER_FULL; }
+        else if (bytesToCopy) { pclMyBuffer->copy_out(pucFrameBuffer_, stMetaData_.uiLength); }
+
+        ResetState();
+        InitAttributes();
+        return status;
+    }
 
     //----------------------------------------------------------------------------
     //! \brief Allow FramerManager to access protected GetFrame method.

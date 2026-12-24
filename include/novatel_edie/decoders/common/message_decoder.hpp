@@ -26,6 +26,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <bitset>
 #include <cassert>
 #include <charconv>
 #include <cstring>
@@ -57,20 +59,15 @@ namespace novatel::edie {
 class MessageDecoderBase
 {
   private:
-    static constexpr char ASCII_END_DELIM = '*';
-    static constexpr char ASCII_TOKEN_DELIM = ',';
-    static constexpr char ABBREV_ASCII_END_DELIM = '\r';
-    static constexpr char ABBREV_ASCII_TOKEN_DELIM = ' ';
-
-    template <bool Abbreviated> static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_)
+    static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_, const char tokenDelimiter_, const char endDelimiter_)
     {
-        constexpr char tokenDelimiter = Abbreviated ? ABBREV_ASCII_TOKEN_DELIM : ASCII_TOKEN_DELIM;
-        constexpr char endDelimiter = Abbreviated ? ABBREV_ASCII_END_DELIM : ASCII_END_DELIM;
-
+        // Most characters are above both delimiters, so one comparison rules them out
+        const unsigned char maxDelimiter = std::max<unsigned char>(tokenDelimiter_, endDelimiter_);
         size_t i = 0;
         for (; i < sMessage_.size(); i++)
         {
-            if (sMessage_[i] == tokenDelimiter || sMessage_[i] == endDelimiter) { return i; }
+            const char c = sMessage_[i];
+            if (static_cast<unsigned char>(c) <= maxDelimiter && (c == tokenDelimiter_ || c == endDelimiter_)) { return i; }
         }
         return i;
     }
@@ -85,6 +82,8 @@ class MessageDecoderBase
     EnumDefinition::ConstPtr vMyGpsTimeStatusDefinitions{nullptr};
 
     std::string sMyExpectedMessageFamily;
+    FrameFormat stMyFrameFormat;
+    std::bitset<256> bsMyAbbrevAsciiFormatting; // The abbrevAsciiFormatting characters, for lookups without memchr
 
     std::function<size_t(const size_t, const uintptr_t, const uintptr_t)> fMyAlignmentFunc = MessageDatabase::NoAlign;
 
@@ -251,13 +250,15 @@ class MessageDecoderBase
     //! \brief A constructor for the MessageDecoderBase class.
     //
     //! \param[in] expectedMessageFamily_ The expected message family for the encoder.
+    //! \param[in] stFrameFormat_ The delimiters and trailer lengths of the family's frames.
     //! \param[in] pclMessageDb_ A pointer to a MessageDatabase object. Defaults to nullptr.
     //----------------------------------------------------------------------------
-    MessageDecoderBase(std::string expectedMessageFamily_, MessageDatabase::Ptr pclMessageDb_ = nullptr)
-        : sMyExpectedMessageFamily(std::move(expectedMessageFamily_)), pclMyMsgDb(std::move(pclMessageDb_))
+    MessageDecoderBase(std::string expectedMessageFamily_, const FrameFormat& stFrameFormat_, MessageDatabase::Ptr pclMessageDb_ = nullptr)
+        : sMyExpectedMessageFamily(std::move(expectedMessageFamily_)), stMyFrameFormat(stFrameFormat_), pclMyMsgDb(std::move(pclMessageDb_))
     {
         const auto it = MessageDatabase::GetAlignmentFunctions().find(sMyExpectedMessageFamily);
         if (it != MessageDatabase::GetAlignmentFunctions().end()) { fMyAlignmentFunc = it->second; }
+        for (const char c : stMyFrameFormat.abbrevAsciiFormatting) { bsMyAbbrevAsciiFormatting.set(static_cast<unsigned char>(c)); }
         InitFieldMaps();
         if (pclMyMsgDb != nullptr) { LoadJsonDb(std::move(pclMyMsgDb)); }
     }
@@ -305,11 +306,11 @@ class MessageDecoderBase
     //! - bResponse: True for command responses. Responses supported for ASCII, ABB_ASCII, and BINARY only.
     //! - eFormat: ASCII, ABB_ASCII, BINARY, or JSON; Decode returns UNKNOWN for any other value.
     //! - uiLength: Length of the message frame, including any checksum and trailer.
-    //!   For JSON, this is the entire document length. Ignored for BINARY.
+    //!   For JSON, this is the entire document length.
     //! - uiBinaryMsgLength: Binary body length, excluding the header and frame CRC. Ignored for
     //!   ASCII, ABB_ASCII, and JSON.
-    //! - uiHeaderLength: Number of frame bytes before pucMessage_ for ASCII and ABB_ASCII; must not
-    //!   exceed uiLength. Set to zero for body-only input. Ignored for BINARY and JSON.
+    //! - uiHeaderLength: Number of frame bytes before pucMessage_; must not exceed uiLength. Set to
+    //!   zero for body-only input. Ignored for JSON.
     //! - usMessageId: Used to look up the message definition; OEM responses use a response definition.
     //! - uiMessageCrc: Used to look up the field definitions; if not found, the latest definitions are used.
     //!   Ignored for responses.
@@ -327,6 +328,13 @@ class MessageDecoderBase
     //
     //! \remark For ASCII, ABB_ASCII, and BINARY, Decode will return MALFORMED_INPUT when any message
     //! field is missing from the input buffer.
+    //
+    //! \remark The input must end with a complete trailer, as given by the FrameFormat, and nothing
+    //! after it, or Decode returns MALFORMED_INPUT. Checksums are not verified; that is the framer's job.
+    //! - BINARY: uiLength must equal uiHeaderLength + uiBinaryMsgLength + binaryTrailerLength.
+    //! - ASCII: the last field must be followed by asciiTrailerLength bytes, starting with
+    //!   asciiEndDelimiter and ending with frameEnd (for OEM, "*", the 8-character CRC, and "\r\n").
+    //! - ABB_ASCII: the last field must be followed by exactly frameEnd.
     //
     //! \return An error code describing the result of decoding.
     //!   SUCCESS: The operation was successful.

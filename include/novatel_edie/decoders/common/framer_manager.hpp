@@ -203,14 +203,46 @@ class FramerManager
     void SetLoggerLevel(const spdlog::level::level_enum eLevel_) const { pclMyLogger->set_level(eLevel_); }
 
     //----------------------------------------------------------------------------
-    //! \brief Attempt to discover a frame from the internal circular buffer if one exists
-    //
-    //! \param[in] pucFrameBuffer_ The buffer to contain the discovered frame.
-    //! \param[in] uiFrameBufferSize_ The size of the provided buffer.
-    //
-    //! \return The status of the frame discovery.
+    //! \brief Public interface to GetFrame (hides metadata-only option)
+    //! \see GetFrame(unsigned char*, uint32_t, MetaDataBase*&, bool)
     //----------------------------------------------------------------------------
-    [[nodiscard]] STATUS GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_);
+    [[nodiscard]] STATUS GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_)
+    {
+        return GetFrame(pucFrameBuffer_, uiFrameBufferSize_, stMetaData_, false);
+    }
+
+    //----------------------------------------------------------------------------
+    //! \brief Get the next frame from the internal buffer without consuming it. If
+    //! the candidate frame is not yet complete, it will return the incomplete frame.
+    //! If the buffer begins with unknown bytes, it will return those bytes when
+    //! SetReportUnknownBytes is true (the default). Otherwise pucFrameBuffer_ is not
+    //! written, but stMetaData_->uiLength still reports the number of unknown bytes.
+    //! Unknown bytes are truncated to fit in pucFrameBuffer_. If a frame does not fit,
+    //! it returns BUFFER_FULL and pucFrameBuffer_ is not written.
+    //!
+    //! \note This method uses stMetaData_->uiLength to store the size of the returned
+    //! byte sequence, which may be different from the value set by GetFrame. stMetaData_
+    //! is not modified when the status is BUFFER_EMPTY or NULL_PROVIDED.
+    //!
+    //! \return An error code describing the result of framing.
+    //! \see GetFrame
+    //----------------------------------------------------------------------------
+    [[nodiscard]] STATUS Peek(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_)
+    {
+        auto status = GetFrame(pucFrameBuffer_, uiFrameBufferSize_, stMetaData_, true);
+
+        // stMetaData_ is not set when there is nothing to peek at
+        if (status == STATUS::BUFFER_EMPTY || status == STATUS::NULL_PROVIDED) { return status; }
+        // Legacy OEM Framer does not necessarily set stMetaData_.uiLength to the buffer length for incomplete frames, so we set it here.
+        if (status == STATUS::INCOMPLETE) { stMetaData_->uiLength = static_cast<uint32_t>(pclMyFixedBuffer->size()); }
+
+        bool bytesToCopy = stMetaData_->uiLength > 0 && (status != STATUS::UNKNOWN || bMyReportUnknownBytes);
+        if (status == STATUS::BUFFER_FULL || (stMetaData_->uiLength > uiFrameBufferSize_ && bytesToCopy)) { status = STATUS::BUFFER_FULL; }
+        else if (bytesToCopy) { pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength); }
+
+        ResetAllFramerStates();
+        return status;
+    }
 
     //----------------------------------------------------------------------------
     //! \brief Get the registered framer factories.
@@ -237,6 +269,19 @@ class FramerManager
     std::shared_ptr<UCharFixedBuffer> pclMyFixedBuffer;
 
     void HandleUnknownBytes(unsigned char* pucBuffer_, size_t uiUnknownBytes_) const;
+
+    //----------------------------------------------------------------------------
+    //! \brief Attempt to discover a frame from the internal circular buffer if one exists
+    //
+    //! \param[in] pucFrameBuffer_ The buffer to contain the discovered frame.
+    //! \param[in] uiFrameBufferSize_ The size of the provided buffer.
+    //! \param[in] bMetadataOnly If true, only metadata will be populated without consuming
+    //! the frame from the buffer.
+    //
+    //! \return The status of the frame discovery.
+    //! \see FramerBase::GetFrame
+    //----------------------------------------------------------------------------
+    [[nodiscard]] STATUS GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_, bool bMetadataOnly_);
 
     std::vector<FramerEntry> framerRegistry;
 };

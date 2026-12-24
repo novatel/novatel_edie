@@ -36,6 +36,8 @@
 
 using namespace novatel::edie;
 
+constexpr FrameFormat TEST_FRAME_FORMAT{',', '*', 11, ' ', '<', "< \r\n", "\r\n", 4};
+
 class MessageDecoderTypesTest : public ::testing::Test
 {
   protected:
@@ -43,7 +45,7 @@ class MessageDecoderTypesTest : public ::testing::Test
     {
       public:
         DecoderTester(MessageDatabase::Ptr pclMessageDb_, std::string family_ = "OEM")
-            : MessageDecoderBase(std::move(family_), std::move(pclMessageDb_))
+            : MessageDecoderBase(std::move(family_), TEST_FRAME_FORMAT, std::move(pclMessageDb_))
         {
         }
 
@@ -565,6 +567,9 @@ TEST_F(MessageDecoderTypesTest, BINARY_ARRAY_LENGTH_OVERFLOW)
 
 TEST_F(MessageDecoderTypesTest, BINARY_ARRAY_PAYLOAD_BOUNDS)
 {
+    // The default "OEM" alignment is registered globally and would pad the unaligned array in this test
+    MessageDatabase::RegisterAlignmentFunction("NO_ALIGN_TEST", MessageDatabase::NoAlign);
+    DecoderTester decoder(nullptr, "NO_ALIGN_TEST");
     for (const auto type : {FIELD_TYPE::FIXED_LENGTH_ARRAY, FIELD_TYPE::VARIABLE_LENGTH_ARRAY})
     {
         auto values = std::make_shared<ArrayField>("values", type, "%hu", DATA_TYPE::USHORT, 2);
@@ -577,11 +582,11 @@ TEST_F(MessageDecoderTypesTest, BINARY_ARRAY_PAYLOAD_BOUNDS)
         {
             CompositeField decoded(info);
             const auto* input = start;
-            EXPECT_EQ(pclMyDecoderTester->TestDecodeBinary(*info, &input, decoded, length), STATUS::MALFORMED_INPUT);
+            EXPECT_EQ(decoder.TestDecodeBinary(*info, &input, decoded, length), STATUS::MALFORMED_INPUT);
         }
         CompositeField decoded(info);
         const auto* input = start;
-        EXPECT_EQ(pclMyDecoderTester->TestDecodeBinary(*info, &input, decoded, fullLength), STATUS::SUCCESS);
+        EXPECT_EQ(decoder.TestDecodeBinary(*info, &input, decoded, fullLength), STATUS::SUCCESS);
         EXPECT_EQ(input, start + fullLength);
     }
 }

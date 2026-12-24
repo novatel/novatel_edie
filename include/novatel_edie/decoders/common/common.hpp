@@ -412,6 +412,27 @@ int32_t GetResponseId(const novatel::edie::EnumDefinition::ConstPtr& stRespDef_,
 //-----------------------------------------------------------------------
 constexpr auto ABBREV_ASCII_FORMATTING = std::string_view("< \r\n");
 
+namespace novatel::edie {
+
+//-----------------------------------------------------------------------
+//! \struct FrameFormat
+//! \brief The characters and lengths that structure a message family's ASCII,
+//! abbreviated ASCII and binary frames, as the message decoder sees them.
+//-----------------------------------------------------------------------
+struct FrameFormat
+{
+    char asciiTokenDelimiter;               //!< Separates ASCII fields.
+    char asciiEndDelimiter;                 //!< Follows the last ASCII field and starts the ASCII trailer.
+    size_t asciiTrailerLength;              //!< Bytes after the last ASCII field, from asciiEndDelimiter to frameEnd inclusive.
+    char abbrevAsciiTokenDelimiter;         //!< Separates abbreviated ASCII fields.
+    char abbrevAsciiSync;                   //!< Starts every abbreviated ASCII line.
+    std::string_view abbrevAsciiFormatting; //!< All characters that may surround abbreviated ASCII fields.
+    std::string_view frameEnd;              //!< Ends ASCII frames and every abbreviated ASCII line. Must not be empty.
+    size_t binaryTrailerLength;             //!< Bytes after the binary message body, e.g. a CRC.
+};
+
+} // namespace novatel::edie
+
 //-----------------------------------------------------------------------
 //! \struct SatelliteId
 //! \brief Provides Satellite number and frequency channel.

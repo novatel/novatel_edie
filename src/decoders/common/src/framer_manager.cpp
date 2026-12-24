@@ -110,85 +110,83 @@ FramerEntry* FramerManager::GetFramerEntry(const std::string framerName_)
     return nullptr;
 }
 
-STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_)
+STATUS FramerManager::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, MetaDataBase*& stMetaData_, bool bMetadataOnly_)
 {
-    while (true)
+    if (pucFrameBuffer_ == nullptr || uiFrameBufferSize_ == 0) { return STATUS::NULL_PROVIDED; }
+    if (pclMyFixedBuffer->empty()) { return STATUS::BUFFER_EMPTY; }
+
+    STATUS eStatus = STATUS::UNKNOWN;
+    MetaDataBase* currentMetaData;
+    auto registrySize = framerRegistry.size();
+
+    auto bestFramerIndex = registrySize;
+    auto bestOffset = static_cast<uint32_t>(pclMyFixedBuffer->size());
+    STATUS bestStatus = STATUS::UNKNOWN;
+
+    // Scan for first frame offset among all registered framers
+    for (size_t i = 0; i < registrySize; i++)
     {
-        if (pclMyFixedBuffer->empty()) { return STATUS::BUFFER_EMPTY; }
+        auto& framer = framerRegistry[i];
+        currentMetaData = framer.metadataInstance.get();
+        eStatus = framer.framerInstance->GetFrame(pucFrameBuffer_, uiFrameBufferSize_, *currentMetaData, /*bMetadataOnly=*/true);
 
-        STATUS eStatus = STATUS::UNKNOWN;
-        MetaDataBase* currentMetaData;
-        auto registrySize = framerRegistry.size();
-
-        auto bestFramerIndex = registrySize;
-        auto bestOffset = static_cast<uint32_t>(pclMyFixedBuffer->size());
-        STATUS bestStatus = STATUS::UNKNOWN;
-
-        // Scan for first frame offset among all registered framers
-        for (size_t i = 0; i < registrySize; i++)
+        // If any framer returns a known status, keep it as the best candidate. If multiple framers
+        // return known statuses but no framer returns SUCCESS, one of the known statuses will be returned.
+        if (eStatus != STATUS::UNKNOWN)
         {
-            auto& framer = framerRegistry[i];
-            currentMetaData = framer.metadataInstance.get();
-            eStatus = framer.framerInstance->GetFrame(pucFrameBuffer_, uiFrameBufferSize_, *currentMetaData, /*bMetadataOnly=*/true);
+            bestFramerIndex = i;
+            bestStatus = eStatus;
+            stMetaData_ = currentMetaData;
+            // If a framer sees a valid, complete frame, then use it immediately
+            if (eStatus == STATUS::SUCCESS) { break; }
+        }
+        // Track the smallest offset among framers with UNKNOWN statuses to possibly discard unknown bytes later
+        else if (currentMetaData->uiLength < bestOffset) { bestOffset = currentMetaData->uiLength; }
+    }
 
-            // If any framer returns a known status, keep it as the best candidate. If multiple framers
-            // return known statuses but no framer returns SUCCESS, one of the known statuses will be returned.
-            if (eStatus != STATUS::UNKNOWN)
-            {
-                bestFramerIndex = i;
-                bestStatus = eStatus;
-                stMetaData_ = currentMetaData;
-                // If a framer sees a valid, complete frame, then use it immediately
-                if (eStatus == STATUS::SUCCESS) { break; }
-            }
-            // Track the smallest offset among framers with UNKNOWN statuses to possibly discard unknown bytes later
-            else if (currentMetaData->uiLength < bestOffset) { bestOffset = currentMetaData->uiLength; }
+    assert((bestStatus == STATUS::UNKNOWN && bestFramerIndex == registrySize) || (bestStatus != STATUS::UNKNOWN && bestFramerIndex < registrySize));
+
+    // No frame found at all
+    if (bestFramerIndex == registrySize)
+    {
+        assert(bestOffset > 0 && bestOffset <= static_cast<uint32_t>(pclMyFixedBuffer->size()));
+        const auto toFlush = std::min(bestOffset, uiFrameBufferSize_);
+        if (!bMetadataOnly_) { HandleUnknownBytes(pucFrameBuffer_, toFlush); }
+        stMyMetaData.uiLength = toFlush;
+        stMyMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+        stMetaData_ = &stMyMetaData; // There is no valid MetaData object to use from a Framer so use the MetaDataBase from FramerManager
+        return STATUS::UNKNOWN;
+    }
+
+    if (bestStatus == STATUS::SUCCESS)
+    {
+        // Move this framer to the front. Check bMetadataOnly_ to ensure Peek does not reorder Framers
+        if (!bMetadataOnly_ && bestFramerIndex != 0)
+        {
+            std::rotate(framerRegistry.begin(), framerRegistry.begin() + bestFramerIndex, framerRegistry.begin() + bestFramerIndex + 1);
         }
 
-        assert((bestStatus == STATUS::UNKNOWN && bestFramerIndex == registrySize) ||
-               (bestStatus != STATUS::UNKNOWN && bestFramerIndex < registrySize));
-
-        // No frame found at all
-        if (bestFramerIndex == registrySize)
+        if (stMetaData_->uiLength > uiFrameBufferSize_)
         {
-            assert(bestOffset > 0 && bestOffset <= static_cast<uint32_t>(pclMyFixedBuffer->size()));
-            HandleUnknownBytes(pucFrameBuffer_, bestOffset);
-            stMyMetaData.uiLength = bestOffset;
-            stMyMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
-            stMetaData_ = &stMyMetaData; // There is no valid MetaData object to use from a Framer so use the MetaDataBase from FramerManager
-            return STATUS::UNKNOWN;
+            ResetAllFramerStates(); // Need to reset framer states so frame can be retrieved in future attempts
+            return STATUS::BUFFER_FULL;
         }
 
-        if (bestStatus == STATUS::SUCCESS)
+        if (!bMetadataOnly_)
         {
-            // Move this framer to the front
-            if (bestFramerIndex != 0)
-            {
-                std::rotate(framerRegistry.begin(), framerRegistry.begin() + bestFramerIndex, framerRegistry.begin() + bestFramerIndex + 1);
-            }
-
-            if (stMetaData_->uiLength > uiFrameBufferSize_) { return STATUS::BUFFER_FULL; }
-
             pclMyFixedBuffer->copy_out(pucFrameBuffer_, stMetaData_->uiLength);
             pclMyFixedBuffer->erase_begin(stMetaData_->uiLength);
             ResetAllFramerStates();
-            return STATUS::SUCCESS;
         }
-
-        if (bestStatus != STATUS::UNKNOWN) { return bestStatus; }
-
-        // else
-        // Framer failed — discard 1 byte and retry
-        HandleUnknownBytes(pucFrameBuffer_, 1);
-        pucFrameBuffer_ += 1;
-        uiFrameBufferSize_ -= 1;
+        return STATUS::SUCCESS;
     }
 
-    return STATUS::UNKNOWN;
+    return bestStatus;
 }
 
 void FramerManager::HandleUnknownBytes(unsigned char* pucBuffer_, size_t uiUnknownBytes_) const
 {
+    uiUnknownBytes_ = std::min(uiUnknownBytes_, pclMyFixedBuffer->size());
     if (bMyReportUnknownBytes && pucBuffer_ != nullptr) { pclMyFixedBuffer->copy_out(pucBuffer_, uiUnknownBytes_); }
     pclMyFixedBuffer->erase_begin(uiUnknownBytes_);
     ResetAllFramerStates();

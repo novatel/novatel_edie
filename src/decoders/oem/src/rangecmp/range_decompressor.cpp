@@ -794,7 +794,11 @@ STATUS RangeDecompressor::Decompress(unsigned char* pucBuffer_, uint32_t uiBuffe
     stMetaData_.messageName = "RANGE";
 
     // The message should be returned in its original format.
+    // The RANGE body in the buffer has no header, so describe it as a bare binary body followed by a CRC. The decoder never
+    // reads the CRC, and both lengths are overwritten once the message is re-encoded.
     stMetaData_.eFormat = DECODE_FORMAT::BINARY;
+    stMetaData_.uiHeaderLength = 0;
+    stMetaData_.uiLength = stMetaData_.uiBinaryMsgLength + OEM4_BINARY_CRC_LENGTH;
     stMessage = {};
     eStatus = clMyMessageDecoder.Decode(pucTempMessagePointer, stMessage, stMetaData_);
     if (eStatus != STATUS::SUCCESS) { return eStatus; }

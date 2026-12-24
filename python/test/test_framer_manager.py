@@ -669,15 +669,19 @@ def test_abbrev_ascii_empty_array(helper):
 # Framer Manager Interface Unit Tests
 # -------------------------------------------------------------------------------------------------------
 @pytest.fixture(scope="function")
-def oem_framer_manager():
+def oem_legacy_framer_manager():
     return ne.FramerManager(["OEM"])
 
+@pytest.fixture(scope="function")
+def oem_framer_manager():
+    return ne.FramerManager(["OEM_ASCII", "OEM_ABB_ASCII", "OEM_BINARY", "OEM_ASCII_SHORT", "OEM_BINARY_SHORT"])
 
-def test_oem_framer_manager_active_framer_name(oem_framer_manager):
+
+def test_oem_framer_manager_active_framer_name(oem_legacy_framer_manager):
     data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
-    oem_framer_manager.write(data)
-    oem_framer_manager.get_frame()
-    assert oem_framer_manager.active_framer_name == "OEM"
+    oem_legacy_framer_manager.write(data)
+    oem_legacy_framer_manager.get_frame()
+    assert oem_legacy_framer_manager.active_framer_name == "OEM"
 
 
 def test_oem_framer_manager_available_space(oem_framer_manager):
@@ -697,6 +701,58 @@ def test_oem_framer_manager_flush(oem_framer_manager):
     assert oem_framer_manager.available_space == starting_available_space
 
 
+FLUSH_FIRST = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+FLUSH_SECOND = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
+
+
+def test_oem_framer_manager_flush_length(oem_framer_manager):
+    oem_framer_manager.write(FLUSH_FIRST + FLUSH_SECOND)
+    starting_available_space = oem_framer_manager.available_space
+
+    assert oem_framer_manager.flush(0) == b""
+    assert oem_framer_manager.flush(10) == FLUSH_FIRST[:10]
+    assert oem_framer_manager.available_space == starting_available_space + 10
+    assert oem_framer_manager.flush(len(FLUSH_FIRST) - 10) == FLUSH_FIRST[10:]
+    # A length past the end of the buffer flushes only what is there
+    assert oem_framer_manager.flush(2 * len(FLUSH_SECOND)) == FLUSH_SECOND
+    with pytest.raises(ne.BufferEmptyException):
+        oem_framer_manager.get_frame()
+
+
+def test_oem_framer_manager_peek_then_flush(oem_framer_manager):
+    oem_framer_manager.write(b"xyz" + FLUSH_FIRST + FLUSH_SECOND)
+    for expected, expected_format, expected_complete in [(b"xyz", DECODE_FORMAT.UNKNOWN, False),
+                                                         (FLUSH_FIRST, DECODE_FORMAT.ASCII, True),
+                                                         (FLUSH_SECOND, DECODE_FORMAT.ASCII, True)]:
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert (frame, meta.format, known_complete) == (expected, expected_format, expected_complete)
+        assert oem_framer_manager.flush(meta.length) == expected
+    with pytest.raises(ne.BufferEmptyException):
+        oem_framer_manager.peek()
+
+
+def test_oem_framer_manager_flush_partial_frame(oem_framer_manager):
+    # Flushing a frame that get_frame() has partly scanned must not leave stale state behind
+    oem_framer_manager.write(FLUSH_FIRST[:50])
+    with pytest.raises(ne.IncompleteException):
+        oem_framer_manager.get_frame()
+    assert oem_framer_manager.flush(50) == FLUSH_FIRST[:50]
+
+    oem_framer_manager.write(FLUSH_SECOND)
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == FLUSH_SECOND
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_oem_framer_manager_flush_without_reporting_unknown_bytes(oem_framer_manager):
+    # The bytes are still removed, just not returned
+    oem_framer_manager.report_unknown_bytes = False
+    oem_framer_manager.write(FLUSH_FIRST)
+    assert oem_framer_manager.flush(10) == b""
+    oem_framer_manager.report_unknown_bytes = True
+    assert oem_framer_manager.flush() == FLUSH_FIRST[10:]
+
+
 def test_oem_framer_manager_iteration(oem_framer_manager):
     data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
     starting_available_space = oem_framer_manager.available_space
@@ -709,3 +765,204 @@ def test_oem_framer_manager_iteration(oem_framer_manager):
         assert meta.length == len(data) # Exclude CRLF
 
     assert oem_framer_manager.available_space == starting_available_space
+
+
+def test_no_report_unknown(oem_framer_manager):
+    oem_framer_manager.report_unknown_bytes = False
+    data = b"xyz"
+    oem_framer_manager.write(data)
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == b""
+    assert meta.format == DECODE_FORMAT.UNKNOWN
+    assert meta.length == len(data)
+
+
+# -------------------------------------------------------------------------------------------------------
+# Framer Manager Peek Unit Tests
+# -------------------------------------------------------------------------------------------------------
+def test_oem_framer_manager_peek_complete(oem_framer_manager):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    starting_available_space = oem_framer_manager.available_space
+    oem_framer_manager.write(data)
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.ASCII
+        assert meta.length == len(data)
+    assert oem_framer_manager.available_space == starting_available_space - len(data)
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ASCII
+    assert oem_framer_manager.available_space == starting_available_space
+
+
+def test_oem_framer_manager_peek_incomplete(oem_framer_manager):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1"
+    oem_framer_manager.write(data)
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.ASCII
+        assert meta.length == len(data)
+
+    with pytest.raises(ne.IncompleteException):
+        oem_framer_manager.get_frame()
+
+
+def test_oem_framer_manager_peek_abbrev_ascii_complete(oem_framer_manager):
+    data = (b"<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+            b"<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]")
+    oem_framer_manager.write(data)
+    expected_frame = data[:-6]  # Exclude the [COM1] prompt
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
+        assert frame == expected_frame
+        assert meta.format == DECODE_FORMAT.ABB_ASCII
+        assert meta.length == len(expected_frame)
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == expected_frame
+    assert meta.format == DECODE_FORMAT.ABB_ASCII
+
+
+def test_oem_framer_manager_peek_abbrev_ascii_end_of_buffer(oem_framer_manager):
+    # An abbreviated ASCII message has no end delimiter, so its end isn't known until the next bytes arrive
+    data = (b"<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+            b"<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n")
+    oem_framer_manager.write(data)
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert frame == data
+    assert known_complete is False
+
+    oem_framer_manager.write(b"[COM1]")
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ABB_ASCII
+    assert known_complete is True
+
+
+def test_oem_framer_manager_peek_binary_complete(oem_framer_manager):
+    # "<binary BESTPOS log>"
+    data = bytes(
+        [0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74,
+         0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+         0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10,
+         0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F,
+         0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+         0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89])
+    oem_framer_manager.write(data)
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is True
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.BINARY
+        assert meta.length == len(data)
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.BINARY
+
+
+def test_oem_framer_manager_peek_binary_incomplete(oem_framer_manager):
+    # "<incomplete binary BESTPOS log>", first 40 bytes only
+    data = bytes(
+        [0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74,
+         0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+         0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10,
+         0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F,
+         0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00])
+    oem_framer_manager.write(data)
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.BINARY
+        assert meta.length == len(data)
+
+    with pytest.raises(ne.IncompleteException):
+        oem_framer_manager.get_frame()
+
+
+def test_oem_framer_manager_peek_unknown(oem_framer_manager):
+    data = b"xyz"
+    oem_framer_manager.write(data)
+    for _ in range(2):
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert known_complete is False
+        assert frame == data
+        assert meta.format == DECODE_FORMAT.UNKNOWN
+        assert meta.length == len(data)
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.UNKNOWN
+
+
+def test_oem_framer_manager_peek_buffer_full(oem_framer_manager):
+    data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    oem_framer_manager.write(data)
+    with pytest.raises(ne.BufferFullException):
+        oem_framer_manager.peek(len(data) - 1)
+
+    # The frame must still be in the buffer after a failed peek
+    frame, meta, known_complete = oem_framer_manager.peek(len(data))
+    assert known_complete is True
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_oem_framer_manager_peek_empty(oem_framer_manager):
+    with pytest.raises(ne.BufferEmptyException):
+        oem_framer_manager.peek()
+
+
+def test_oem_framer_manager_peek_then_get_frame(oem_framer_manager):
+    first = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+    second = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
+    oem_framer_manager.write(first + second)
+
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert known_complete is True
+    assert frame == first
+    assert meta.format == DECODE_FORMAT.ASCII
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == first
+
+    # Peeking after a consumed frame sees the next frame
+    frame, meta, known_complete = oem_framer_manager.peek()
+    assert known_complete is True
+    assert frame == second
+    assert meta.format == DECODE_FORMAT.ASCII
+
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == second
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_framer_manager_peek_does_not_reorder_framers():
+    # "<binary BESTPOS log>" is matched by OEM_BINARY, which is not the first framer in the registry
+    data = bytes(
+        [0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74,
+         0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
+         0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10,
+         0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F,
+         0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+         0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89])
+    framer_manager = ne.FramerManager(["OEM_ASCII", "OEM_BINARY"])
+    framer_manager.write(data)
+
+    frame, meta, known_complete = framer_manager.peek()
+    assert known_complete is True
+    assert frame == data
+    assert meta.format == DECODE_FORMAT.BINARY
+    assert framer_manager.active_framer_name == "OEM_ASCII"
+
+    # Consuming the frame still moves the framer that found it to the front
+    frame, meta = framer_manager.get_frame()
+    assert frame == data
+    assert framer_manager.active_framer_name == "OEM_BINARY"

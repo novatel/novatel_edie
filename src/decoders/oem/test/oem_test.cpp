@@ -25,6 +25,7 @@
 // ===============================================================================
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 // TODO: C++ 14 tech-debt - codecvt is deprecated in C++ 17 and removed in C++ 20 without direct replacement
@@ -32,6 +33,7 @@
 #include <codecvt>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 
 #include <gtest/gtest.h>
 #include <novatel_edie/decoders/common/framer_manager.hpp>
@@ -73,14 +75,17 @@ template <typename FramerType> class FramerTest : public ::testing::Test
         pclMyFixedBuffer = std::make_shared<UCharFixedBuffer>();
         pclMyFramer = std::make_unique<FramerType>(pclMyFixedBuffer);
         pclMyFramer->SetReportUnknownBytes(true);
-        pclMyFramer->SetPayloadOnly(false);
     }
 
     // Per-test-suite teardown
     static void TearDownTestSuite() { LOGGER_MANAGER->Shutdown(); }
 
     // Per-test setup
-    void SetUp() override { FlushFramer(); }
+    void SetUp() override
+    {
+        if constexpr (std::is_same_v<FramerType, Framer>) { pclMyFramer->SetPayloadOnly(false); }
+        FlushFramer();
+    }
 
     // Per-test teardown
     void TearDown() override { FlushFramer(); }
@@ -450,7 +455,7 @@ TYPED_TEST(BinaryFramerTest, BINARY_BYTE_BY_BYTE)
     uint32_t uiRemainingBytes = uiLogSize;
 
     MetaDataStruct stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataStruct stTestMetaData;
 
     while (true)
@@ -459,10 +464,6 @@ TYPED_TEST(BinaryFramerTest, BINARY_BYTE_BY_BYTE)
         uiRemainingBytes--;
         stExpectedMetaData.uiLength = uiLogSize - uiRemainingBytes;
 
-        if (stExpectedMetaData.uiLength == OEM4_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -528,6 +529,17 @@ TYPED_TEST(BinaryFramerTest, BINARY_NO_BUFFER_OVERFLOW_WITH_UNKNOWN_BYTES)
     const auto fill = std::vector<uint8_t>(256, uint8_t{0xFF});
     this->WriteBytesToFramer(fill.data(), static_cast<uint32_t>(fill.size()));
     this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(8, 8);
+}
+
+TEST_F(OEMFramerTest, BINARY_PAYLOAD_ONLY)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    pclMyFramer->SetPayloadOnly(true);
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
 }
 
 // -------------------------------------------------------------------------------------------------------
@@ -749,7 +761,7 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_BYTE_BY_BYTE)
     uint32_t uiRemainingBytes = uiLogSize;
 
     MetaDataStruct stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataStruct stTestMetaData;
 
     while (true)
@@ -758,10 +770,6 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_BYTE_BY_BYTE)
         uiRemainingBytes--;
         stExpectedMetaData.uiLength = uiLogSize - uiRemainingBytes;
 
-        if (stExpectedMetaData.uiLength == OEM4_SHORT_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -827,6 +835,17 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_NO_BUFFER_OVERFLOW_WITH_UNKNOWN_B
     const auto fill = std::vector<uint8_t>(256, uint8_t{0xFF});
     this->WriteBytesToFramer(fill.data(), static_cast<uint32_t>(fill.size()));
     this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(8, 8);
+}
+
+TEST_F(OEMFramerTest, SHORT_BINARY_PAYLOAD_ONLY)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    pclMyFramer->SetPayloadOnly(true);
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_SHORT_BINARY_HEADER_LENGTH, MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_SHORT_BINARY_HEADER_LENGTH, MAX_SHORT_BINARY_MESSAGE_LENGTH);
 }
 
 // -------------------------------------------------------------------------------------------------------
@@ -1172,6 +1191,263 @@ TEST_F(OEMFramerTest, NULL_FRAME)
     ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramer->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
 }
 
+// -------------------------------------------------------------------------------------------------------
+// Framer Peek Unit Tests
+// -------------------------------------------------------------------------------------------------------
+TYPED_TEST(AsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AbbAsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ABB_ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 7, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::SUCCESS>(sizeof(aucData) - 7, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AbbAsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 ";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::INCOMPLETE>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(BinaryFramerTest, PEEK_COMPLETE)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(BinaryFramerTest, PEEK_INCOMPLETE)
+{
+    // "<binary BESTPOS log>", first 40 bytes only
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00};
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(uiPartial, MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortBinaryFramerTest, PEEK_COMPLETE)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortBinaryFramerTest, PEEK_INCOMPLETE)
+{
+    // "<incomplete short binary rawimusx log>", first 36 bytes (as SHORT_BINARY_INCOMPLETE)
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87};
+    this->WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(sizeof(aucData), stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortAsciiFramerTest, PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stMetaData.eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(ShortAsciiFramerTest, PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    constexpr uint32_t uiPartial = 40;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, this->pclMyFramer->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stMetaData));
+        ASSERT_EQ(uiPartial, stMetaData.uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    }
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_UNKNOWN)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, this->pclMyFramer->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stMetaData.uiLength, pucPeek.get()));
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiSmall = 50;
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::BUFFER_FULL, this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stMetaData.uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_TRUNCATED_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    constexpr uint32_t uiSmall = 20;
+    this->WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    const STATUS ePeek = this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData);
+    ASSERT_EQ(STATUS::BUFFER_FULL, ePeek);
+    ASSERT_EQ(uiPartial, stMetaData.uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+    this->template FramerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TYPED_TEST(AsciiFramerTest, PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataStruct stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, this->pclMyFramer->Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(OEMFramerTest, PEEK_PAYLOAD_ONLY_THROWS)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    pclMyFramer->SetPayloadOnly(true);
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataStruct stMetaData;
+    ASSERT_THROW(static_cast<void>(pclMyFramer->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stMetaData)), std::runtime_error);
+    // The failed peek must not consume or corrupt the buffered frame
+    FramerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData) - OEM4_BINARY_CRC_LENGTH - OEM4_BINARY_HEADER_LENGTH, MAX_BINARY_MESSAGE_LENGTH);
+}
+
+// -------------------------------------------------------------------------------------------------------
+// Unit Tests For Every Framer
+// -------------------------------------------------------------------------------------------------------
+template <typename FramerType> class AllFramerTest : public FramerTest<FramerType>
+{
+};
+
+using AllFramerTypes = ::testing::Types<Framer, FramerAscii, FramerAbbAscii, FramerBinary, FramerBinaryShort, FramerAsciiShort>;
+TYPED_TEST_SUITE(AllFramerTest, AllFramerTypes, ::testing::internal::DefaultNameGenerator);
+
+TYPED_TEST(AllFramerTest, ZERO_SIZE_BUFFER)
+{
+    // Rejected before anything is read, so the metadata and the buffered bytes are left alone
+    constexpr unsigned char aucData[] = "xyz";
+    this->WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    unsigned char ucBuffer = 0;
+    MetaDataStruct stMetaData;
+    stMetaData.uiLength = 1234;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, this->pclMyFramer->GetFrame(&ucBuffer, 0, stMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, this->pclMyFramer->Peek(&ucBuffer, 0, stMetaData));
+    ASSERT_EQ(1234u, stMetaData.uiLength);
+    this->template FramerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Mock Framer for testing the FramerManager - Recognizes messages starting with "<log>" and ending with "</log>"
@@ -1294,6 +1570,53 @@ class MockFramer : public FramerBase
 
 // Register the MockFramer with the framer factory
 REGISTER_FRAMER(MockFramer, MockFramer, MetaDataStruct)
+
+// -------------------------------------------------------------------------------------------------------
+// Mock Framer that reports a complete frame even when it is larger than the caller's buffer. The OEM framers
+// never do this (they report BUFFER_FULL first), so this exercises the FramerManager's own BUFFER_FULL handling.
+// -------------------------------------------------------------------------------------------------------
+class OversizeMockFramer : public MockFramer
+{
+  public:
+    using MockFramer::MockFramer;
+
+    STATUS GetFrame(unsigned char* pucFrameBuffer_, uint32_t, MetaDataBase& stMetaData_, bool) override
+    {
+        // Always scan without consuming, the FramerManager copies the frame itself
+        const STATUS eStatus = MockFramer::GetFrame(pucFrameBuffer_, std::numeric_limits<uint32_t>::max(), stMetaData_, true);
+
+        // Like the OEM framers, leave the byte count at the end of the frame after a metadata-only SUCCESS
+        uiMyByteCount = stMetaData_.uiLength;
+        return eStatus;
+    }
+};
+
+REGISTER_FRAMER(OversizeMockFramer, OversizeMockFramer, MetaDataStruct)
+
+// -------------------------------------------------------------------------------------------------------
+// Framer that keeps the FramerBase::GetFrame defaults, so the base class is responsible for unknown bytes
+// -------------------------------------------------------------------------------------------------------
+class BaseDefaultFramer : public FramerBase
+{
+  public:
+    BaseDefaultFramer() : FramerBase("base_default_framer") {}
+
+    void ResetState() override {}
+};
+
+TEST(FramerBaseTest, PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    BaseDefaultFramer clFramer;
+    ASSERT_EQ(clFramer.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase stMetaData;
+    ASSERT_EQ(STATUS::UNKNOWN, clFramer.Peek(pucPeek.get(), uiSmall, stMetaData));
+    ASSERT_EQ(uiSmall, stMetaData.uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    ASSERT_EQ(sizeof(aucData) - 1, clFramer.Flush(nullptr, MAX_ASCII_MESSAGE_LENGTH));
+}
 
 
 class FramerManagerTest : public ::testing::Test
@@ -1600,7 +1923,7 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
     uint32_t uiBytesWritten = 0;
 
     MetaDataBase stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataBase* stTestMetaData;
 
     while (true)
@@ -1610,10 +1933,6 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
         uiBytesWritten = uiLogSize - uiRemainingBytes;
         stExpectedMetaData.uiLength = uiBytesWritten;
 
-        if (stExpectedMetaData.uiLength == OEM4_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -1621,10 +1940,7 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
         }
 
         ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
-        if (uiBytesWritten > 3)
-        {
-            compareMetaData(stExpectedMetaData, stTestMetaData);
-        }
+        compareMetaData(stExpectedMetaData, stTestMetaData);
     }
 
     stExpectedMetaData.uiLength = uiLogSize;
@@ -1838,7 +2154,7 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
     uint32_t uiBytesWritten = 0;
 
     MetaDataBase stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataBase* stTestMetaData;
 
     while (true)
@@ -1848,10 +2164,6 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
         uiBytesWritten = uiLogSize - uiRemainingBytes;
         stExpectedMetaData.uiLength = uiBytesWritten;
 
-        if (stExpectedMetaData.uiLength == OEM4_SHORT_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -1860,10 +2172,7 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
 
         ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
 
-        if (uiBytesWritten > 3)
-        {
-            compareMetaData(stExpectedMetaData, stTestMetaData);
-        }
+        compareMetaData(stExpectedMetaData, stTestMetaData);
     }
 
     stExpectedMetaData.uiLength = uiLogSize;
@@ -2080,7 +2389,45 @@ TEST_F(FramerManagerTest, UNKNOWN_BINARY_WITH_ASCII_SYNC)
 TEST_F(FramerManagerTest, NULL_FRAME)
 {
     MetaDataBase* stMetaData;
-    ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->GetFrame(nullptr, MAX_ASCII_MESSAGE_LENGTH, stMetaData));
+}
+
+TEST_F(FramerManagerTest, UNKNOWN_BYTES_EXCEED_FRAME_BUFFER)
+{
+    FramerManager clOemFramerManager(std::vector<std::string>{"OEM_ASCII", "OEM_BINARY"});
+    clOemFramerManager.SetReportUnknownBytes(true);
+
+    constexpr uint32_t uiUnknownBytes = 100;
+    constexpr uint32_t uiFrameBufferSize = 8;
+    static constexpr unsigned char ucCanary = 0xCD;
+
+    // No sync bytes for any OEM framer, so every byte is unknown
+    std::array<unsigned char, uiUnknownBytes> aucData;
+    aucData.fill('x');
+    ASSERT_EQ(clOemFramerManager.Write(aucData.data(), aucData.size()), aucData.size());
+
+    // Canary bytes past uiFrameBufferSize detect writes beyond the caller's buffer
+    std::array<unsigned char, uiFrameBufferSize + 8> aucFrameBuffer;
+    aucFrameBuffer.fill(ucCanary);
+
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, clOemFramerManager.GetFrame(aucFrameBuffer.data(), uiFrameBufferSize, stTestMetaData));
+    ASSERT_NE(stTestMetaData, nullptr);
+    EXPECT_EQ(DECODE_FORMAT::UNKNOWN, stTestMetaData->eFormat);
+    EXPECT_EQ(uiFrameBufferSize, stTestMetaData->uiLength);
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
+
+    // The remaining unknown bytes are flushed in chunks no larger than the frame buffer until the manager is empty
+    uint32_t uiBytesFlushed = stTestMetaData->uiLength;
+    STATUS eStatus = STATUS::UNKNOWN;
+    while ((eStatus = clOemFramerManager.GetFrame(aucFrameBuffer.data(), uiFrameBufferSize, stTestMetaData)) == STATUS::UNKNOWN)
+    {
+        EXPECT_LE(stTestMetaData->uiLength, uiFrameBufferSize);
+        uiBytesFlushed += stTestMetaData->uiLength;
+    }
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, eStatus);
+    EXPECT_EQ(uiUnknownBytes, uiBytesFlushed);
+    EXPECT_TRUE(std::all_of(aucFrameBuffer.begin() + uiFrameBufferSize, aucFrameBuffer.end(), [](unsigned char ucByte_) { return ucByte_ == ucCanary; }));
 }
 
 // -------------------------------------------------------------------------------------------------------
@@ -2199,6 +2546,306 @@ TEST_F(FramerManagerTest, OEM_BINARY_INCOMPLETE_AND_MOCK_FRAMES) {
     FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucOEMData), MAX_BINARY_MESSAGE_LENGTH);
 }
 
+TEST_F(FramerManagerTest, SUCCESS_BUFFER_FULL_RETRY)
+{
+    // A complete frame that does not fit in the caller's buffer must not be consumed, so a retry with a larger buffer returns it
+    constexpr unsigned char aucData[] = "<log>testing123</log>";
+    FramerManager clOversizeManager(std::vector<std::string>{"OversizeMockFramer"});
+    ASSERT_EQ(clOversizeManager.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+
+    constexpr uint32_t uiSmall = 10;
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+
+    ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucMyTestFrameBuffer.get()));
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+}
+
+
+// -------------------------------------------------------------------------------------------------------
+// Framer Manager Peek Unit Tests
+// -------------------------------------------------------------------------------------------------------
+TEST_F(FramerManagerTest, PEEK_SUCCESS_BUFFER_FULL)
+{
+    constexpr unsigned char aucData[] = "<log>testing123</log>";
+    FramerManager clOversizeManager(std::vector<std::string>{"OversizeMockFramer"});
+    ASSERT_EQ(clOversizeManager.Write(aucData, sizeof(aucData) - 1), sizeof(aucData) - 1);
+
+    constexpr uint32_t uiSmall = 10;
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, clOversizeManager.Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+
+    ASSERT_EQ(STATUS::SUCCESS, clOversizeManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucMyTestFrameBuffer.get()));
+}
+
+TEST_F(FramerManagerTest, PEEK_NULL_AND_EMPTY)
+{
+    // Neither status sets the metadata pointer, so the caller's pointer and metadata must be left alone
+    MetaDataBase stSentinel;
+    stSentinel.uiLength = 1234;
+    MetaDataBase* stTestMetaData = &stSentinel;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->Peek(nullptr, MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(STATUS::BUFFER_EMPTY, pclMyFramerManager->Peek(pucMyTestFrameBuffer.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ(&stSentinel, stTestMetaData);
+    EXPECT_EQ(1234u, stSentinel.uiLength);
+}
+
+TEST_F(FramerManagerTest, ZERO_SIZE_BUFFER)
+{
+    // Unknown bytes can't be flushed into a zero-size buffer, so this must be rejected rather than reporting 0 unknown bytes
+    constexpr unsigned char aucData[] = "xyz";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    MetaDataBase stSentinel;
+    stSentinel.uiLength = 1234;
+    MetaDataBase* stTestMetaData = &stSentinel;
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), 0, stTestMetaData));
+    ASSERT_EQ(STATUS::NULL_PROVIDED, pclMyFramerManager->Peek(pucMyTestFrameBuffer.get(), 0, stTestMetaData));
+    EXPECT_EQ(&stSentinel, stTestMetaData);
+    EXPECT_EQ(1234u, stSentinel.uiLength);
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, PEEK_DOES_NOT_REORDER_FRAMERS)
+{
+    // "<binary BESTPOS log>" is matched by OEM_BINARY, which is not the first framer in the registry
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    FramerManager clManager(std::vector<std::string>{"OEM_ASCII", "OEM_BINARY"});
+    ASSERT_EQ(clManager.Write(aucData, sizeof(aucData)), sizeof(aucData));
+
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::SUCCESS, clManager.Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ("OEM_ASCII", clManager.GetActiveFramerName());
+
+    // Consuming the frame still moves the framer that found it to the front
+    ASSERT_EQ(STATUS::SUCCESS, clManager.GetFrame(pucMyTestFrameBuffer.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+    EXPECT_EQ("OEM_BINARY", clManager.GetActiveFramerName());
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ABBREV_ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 -114.03067767000 1097.2099 -17.0000 WGS84 0.9038 0.8534 1.7480 \"\" 0.000 0.000 35 30 30 30 00 06 39 33\r\n[COM1]";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ABB_ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 7, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::SUCCESS>(sizeof(aucData) - 7, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ABBREV_ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "<BESTPOS COM1 0 72.0 FINESTEERING 2215 148248.000 02000020 cdba 32768\r\n"
+                                        "<     SOL_COMPUTED SINGLE 51.15043711386 ";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ABB_ASCII, STATUS::INCOMPLETE>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, BINARY_PEEK_COMPLETE)
+{
+    // "<binary BESTPOS log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x15, 0x15, 0x00, 0x00, 0x02, 0x11, 0x01, 0x55, 0xCE, 0xC3, 0x89};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, BINARY_PEEK_INCOMPLETE)
+{
+    // "<binary BESTPOS log>", first 40 bytes only
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA3, 0xB4, 0x73, 0x08, 0x98, 0x74, 0xA8, 0x13, 0x00, 0x00, 0x00, 0x02, 0xF6, 0xB1, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xFC, 0xAB, 0xE1, 0x82, 0x41, 0x93, 0x49, 0x40, 0xBA, 0x32, 0x86, 0x8A, 0xF6, 0x81, 0x5C, 0xC0, 0x00, 0x10, 0xE5, 0xDF, 0x71, 0x23, 0x91, 0x40, 0x00, 0x00, 0x88, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0x24, 0x21, 0xA5, 0x3F, 0xF1, 0x8F, 0x8F, 0x3F, 0x43, 0x74, 0x3C, 0x40, 0x00, 0x00};
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(uiPartial, MAX_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_BINARY_PEEK_COMPLETE)
+{
+    // "<short binary rawimusx log>"
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87, 0xF3, 0xFF, 0x38, 0xEA, 0xFC, 0xFF, 0x66, 0xB7, 0xFC, 0xFF, 0x1C, 0x5F, 0xFF, 0xFF, 0x59, 0xD9, 0xFF, 0xFF, 0x47, 0x5F, 0xAF, 0xBA};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::BINARY, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::SUCCESS>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_BINARY_PEEK_INCOMPLETE)
+{
+    // "<incomplete short binary rawimusx log>", first 36 bytes
+    constexpr unsigned char aucData[] = {0xAA, 0x44, 0x13, 0x28, 0xB6, 0x05, 0x9C, 0x06, 0x78, 0xB9, 0xE2, 0x1C, 0x00, 0x0B, 0x9C, 0x06, 0x0B, 0x97, 0x55, 0xA8, 0x32, 0x94, 0x1D, 0x41, 0x03, 0x15, 0x80, 0x00, 0xEB, 0xD0, 0x91, 0x02, 0xA6, 0x87};
+    WriteBytesToFramer(aucData, sizeof(aucData));
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_BINARY_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(sizeof(aucData), stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::BINARY, STATUS::INCOMPLETE>(sizeof(aucData), MAX_SHORT_BINARY_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_ASCII_PEEK_COMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::SUCCESS, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(DECODE_FORMAT::ASCII, stTestMetaData->eFormat);
+        ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, SHORT_ASCII_PEEK_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n";
+    constexpr uint32_t uiPartial = 40;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_SHORT_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    for (int i = 0; i < 2; i++)
+    {
+        ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->Peek(pucPeek.get(), MAX_SHORT_ASCII_MESSAGE_LENGTH, stTestMetaData));
+        ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+        ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    }
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_SHORT_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_UNKNOWN)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(MAX_ASCII_MESSAGE_LENGTH);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, pclMyFramerManager->Peek(pucPeek.get(), MAX_ASCII_MESSAGE_LENGTH, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + stTestMetaData->uiLength, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_UNKNOWN_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "xyz";
+    constexpr uint32_t uiSmall = 2;
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::UNKNOWN, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiSmall, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::equal(aucData, aucData + uiSmall, pucPeek.get()));
+    FramerManagerHelper<DECODE_FORMAT::UNKNOWN, STATUS::UNKNOWN>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiSmall = 50;
+    WriteBytesToFramer(aucData, sizeof(aucData) - 1);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(sizeof(aucData) - 1, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::SUCCESS>(sizeof(aucData) - 1, MAX_ASCII_MESSAGE_LENGTH);
+}
+
+TEST_F(FramerManagerTest, ASCII_PEEK_TRUNCATED_INCOMPLETE)
+{
+    constexpr unsigned char aucData[] = "#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n";
+    constexpr uint32_t uiPartial = 40;
+    constexpr uint32_t uiSmall = 20;
+    WriteBytesToFramer(aucData, uiPartial);
+    auto pucPeek = std::make_unique<unsigned char[]>(uiSmall);
+    MetaDataBase* stTestMetaData = nullptr;
+    ASSERT_EQ(STATUS::BUFFER_FULL, pclMyFramerManager->Peek(pucPeek.get(), uiSmall, stTestMetaData));
+    ASSERT_EQ(uiPartial, stTestMetaData->uiLength);
+    ASSERT_TRUE(std::all_of(pucPeek.get(), pucPeek.get() + uiSmall, [](unsigned char c){ return c == 0; }));
+    FramerManagerHelper<DECODE_FORMAT::ASCII, STATUS::INCOMPLETE>(uiPartial, MAX_ASCII_MESSAGE_LENGTH);
+}
+
 
 // -------------------------------------------------------------------------------------------------------
 // Decode/Encode Unit Tests
@@ -2259,7 +2906,7 @@ class DecodeEncodeTest : public ::testing::Test
 
         pucTempPtr += stMetaData_.uiHeaderLength;
         const size_t bodyLength = stMetaData_.eFormat == DECODE_FORMAT::BINARY
-                          ? stMetaData_.uiBinaryMsgLength
+                          ? stMetaData_.uiBinaryMsgLength + OEM4_BINARY_CRC_LENGTH
                           : std::strlen(reinterpret_cast<const char*>(pucTempPtr));
         stMetaData_.uiLength = stMetaData_.uiHeaderLength + static_cast<uint32_t>(bodyLength);
         eStatus = pclMyMessageDecoder->Decode(pucTempPtr, stMessage, stMetaData_);
@@ -3402,8 +4049,80 @@ TEST_F(DecodeEncodeTest, ABBREV_ASCII_RESPONSE)
 
 TEST_F(DecodeEncodeTest, ABBREV_ASCII_RESPONSE_MORE_DATA)
 {
+    // Bytes after the end of the frame are rejected
     unsigned char aucLog[] = "<OK\r\nGARBAGE";
-    ASSERT_EQ(DecodeEncodeTest::SUCCESS, TestDecodeEncode(ENCODE_FORMAT::ABBREV_ASCII, aucLog));
+    ASSERT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, TestDecodeEncode(ENCODE_FORMAT::ABBREV_ASCII, aucLog));
+}
+
+TEST_F(DecodeEncodeTest, ASCII_INCOMPLETE_OR_EXTENDED_FRAME)
+{
+    // Only a complete frame with nothing after it decodes. The CRC itself is not checked again.
+    const std::string sFrame = "#BESTPOSA,COM1,0,60.5,FINESTEERING,2166,327153.000,02000000,b1f6,16248;SOL_COMPUTED,WAAS,51.15043699323,-114.03067932462,1096.9772,-17.0000,WGS84,0.6074,0.5792,0.9564,\"131\",7.000,0.000,42,34,34,28,00,0b,1f,37*47bbdc4f\r\n";
+    const auto decode = [](std::string sLog_) { return TestDecodeEncode(ENCODE_FORMAT::ASCII, reinterpret_cast<unsigned char*>(sLog_.data())); };
+    EXPECT_EQ(DecodeEncodeTest::SUCCESS, decode(sFrame));
+    EXPECT_EQ(DecodeEncodeTest::SUCCESS, decode(sFrame.substr(0, sFrame.size() - 10) + "00000000\r\n"));
+    for (size_t uiLength = sFrame.find(';') + 1; uiLength < sFrame.size(); ++uiLength)
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame.substr(0, uiLength))) << "Prefix length " << uiLength;
+    }
+    for (const char* pcExtra : {"#", "\r\n", " ", "*00000000\r\n"})
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame + pcExtra)) << "Extra bytes " << pcExtra;
+    }
+}
+
+TEST_F(DecodeEncodeTest, ABBREV_ASCII_INCOMPLETE_OR_EXTENDED_FRAME)
+{
+    // Only a complete frame with nothing after it decodes
+    const std::string sFrame = "<BESTPOS COM1 0 80.0 FINESTEERING 2217 164041.000 02000000 cdba 32768\r\n<     SOL_COMPUTED SINGLE 51.15043628556 -114.03068602900 1099.2120 -17.0000 WGS84 1.4033 1.0278 3.0744 \"\" 0.000 0.000 18 17 17 17 00 06 00 33\r\n";
+    const auto decode = [](std::string sLog_) { return TestDecodeEncode(ENCODE_FORMAT::ABBREV_ASCII, reinterpret_cast<unsigned char*>(sLog_.data())); };
+    EXPECT_EQ(DecodeEncodeTest::SUCCESS, decode(sFrame));
+    // Every line but the last ends in a space, so a trailing space means the frame was cut off
+    EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame.substr(0, sFrame.size() - 2) + " \r\n"));
+    for (size_t uiLength = sFrame.find('\n') + 1; uiLength < sFrame.size(); ++uiLength)
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame.substr(0, uiLength))) << "Prefix length " << uiLength;
+    }
+    for (const char* pcExtra : {"<", "<BESTPOS", "\xAA", "#", " ", "00\r\n", "<         \r\n"})
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame + pcExtra)) << "Extra bytes " << pcExtra;
+    }
+}
+
+TEST_F(DecodeEncodeTest, ABBREV_ASCII_EMPTY_FIELD_ARRAY_BLANK_LINE)
+{
+    // The blank line after an empty field array is part of the array, and may be left out when it's written on one line
+    const std::string sHeader = "<RANGE COM1 0 95.5 UNKNOWN 0 170.000 025c0020 5103 16807\r\n";
+    const std::string sFrame = sHeader + "<     0 \r\n<         \r\n";
+    const auto decode = [](std::string sLog_) { return TestDecodeEncode(ENCODE_FORMAT::ABBREV_ASCII, reinterpret_cast<unsigned char*>(sLog_.data())); };
+    EXPECT_EQ(DecodeEncodeTest::SUCCESS, decode(sFrame));
+    EXPECT_EQ(DecodeEncodeTest::SUCCESS, decode(sHeader + "<     0\r\n"));
+    for (size_t uiLength = sHeader.size(); uiLength < sFrame.size(); ++uiLength)
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame.substr(0, uiLength))) << "Prefix length " << uiLength;
+    }
+    for (const char* pcExtra : {"<", "<         \r\n", "< junk\r\n"})
+    {
+        EXPECT_EQ(DecodeEncodeTest::MESSAGE_DECODER_ERROR, decode(sFrame + pcExtra)) << "Extra bytes " << pcExtra;
+    }
+}
+
+TEST_F(DecodeEncodeTest, BINARY_FRAME_LENGTH_MUST_MATCH)
+{
+    // The frame must end exactly at the CRC
+    unsigned char aucLog[] = {0xAA, 0x44, 0x12, 0x1C, 0x2A, 0x00, 0x00, 0x20, 0x48, 0x00, 0x00, 0x00, 0xA4, 0xB4, 0xAC, 0x07, 0xD8, 0x16, 0x6D, 0x08, 0x08, 0x40, 0x00, 0x02, 0xF6, 0xB1, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xD7, 0x03, 0xB0, 0x4C, 0xE5, 0x8E, 0x49, 0x40, 0x52, 0xC4, 0x26, 0xD1, 0x72, 0x82, 0x5C, 0xC0, 0x29, 0xCB, 0x10, 0xC7, 0x7A, 0xA2, 0x90, 0x40, 0x33, 0x33, 0x87, 0xC1, 0x3D, 0x00, 0x00, 0x00, 0xFA, 0x7E, 0xBA, 0x3F, 0x3F, 0x57, 0x83, 0x3F, 0xA9, 0xA4, 0x0A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x16, 0x16, 0x16, 0x00, 0x06, 0x39, 0x33, 0x23, 0xC4, 0x89, 0x7A};
+    for (const size_t uiLength : {sizeof(aucLog) - 1, sizeof(aucLog), sizeof(aucLog) + 1})
+    {
+        MetaDataStruct stMetaData;
+        IntermediateHeader stHeader;
+        CompositeField stMessage;
+        stMetaData.uiLength = sizeof(aucLog);
+        ASSERT_EQ(STATUS::SUCCESS, pclMyHeaderDecoder->Decode(aucLog, stHeader, stMetaData));
+        stMetaData.uiLength = static_cast<uint32_t>(uiLength);
+        EXPECT_EQ(uiLength == sizeof(aucLog) ? STATUS::SUCCESS : STATUS::MALFORMED_INPUT,
+                  pclMyMessageDecoder->Decode(aucLog + stMetaData.uiHeaderLength, stMessage, stMetaData))
+            << "Frame length " << uiLength;
+    }
 }
 
 TEST_F(DecodeEncodeTest, ABBREV_ASCII_RESPONSE_ERROR)
@@ -3468,7 +4187,7 @@ TEST_F(DecodeEncodeTest, CONVERSION_BIN_TO_ASC_TRACKSTAT)
 TEST_F(DecodeEncodeTest, CONVERSION_ASC_TO_ABB_TRACKSTAT)
 {
     unsigned char aucLog[] = "<TRACKSTAT COM1 0 52.5 FINESTEERING 2211 417770.000 02000000 457c 32768\r\n<     SOL_COMPUTED SINGLE 5.0 149 \r\n<          5 0 1810bc04 23701425.492 3789.992 46.788 2078.974 1.085 GOOD 0.244 \r\n<          5 0 11305c0b 23701430.037 2953.246 45.620 2072.914 0.000 OBSL2 0.000 \r\n<          29 0 0810bc24 23082310.768 2981.262 47.273 3828.954 -0.032 GOOD 0.247 \r\n<          29 0 01305c2b 23082313.700 2323.065 44.880 3823.754 0.000 OBSL2 0.000 \r\n<          19 0 0810bc44 24714583.651 -3486.828 44.074 21948.975 0.266 GOOD 0.242 \r\n<          19 0 01305c4b 24714585.894 -2717.014 41.115 21943.754 0.000 OBSL2 0.000 \r\n<          6 0 1810bc64 22530869.360 -3009.560 46.137 15678.695 -0.700 GOOD 0.248 \r\n<          6 0 11305c6b 22530873.571 -2345.113 45.456 15671.915 0.000 OBSL2 0.000 \r\n<          31 0 1810bc84 24133460.335 940.801 45.484 2898.935 -0.039 GOOD 0.245 \r\n<          31 0 11305c8b 24133463.193 733.093 45.643 2893.415 0.000 OBSL2 0.000 \r\n<          2 0 1810bca4 20963526.269 -712.720 52.205 11538.955 -0.451 GOOD 0.249 \r\n<          2 0 11305cab 20963524.462 -555.367 51.430 11533.754 0.000 OBSL2 0.000 \r\n<          20 0 1810bcc4 21742080.142 2309.293 50.589 5698.986 -0.339 GOOD 0.248 \r\n<          20 0 11305ccb 21742080.656 1799.452 46.530 5692.415 0.000 OBSL2 0.000 \r\n<          25 0 0810bce4 20665522.673 870.692 50.806 8086.716 -1.284 GOOD 0.248 \r\n<          25 0 01305ceb 20665526.038 678.462 48.855 8080.517 0.000 OBSL2 0.000 \r\n<          11 0 1810bd04 20362089.745 -601.177 51.571 11278.894 1.094 GOOD 0.249 \r\n<          11 0 11305d0b 20362090.656 -468.450 51.328 11272.415 0.000 OBSL2 0.000 \r\n<          0 0 0000a120 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a04120 0.000 -0.001 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a140 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a04140 0.000 -0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a160 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a04160 0.000 -0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a180 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a04180 0.000 -0.005 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a1a0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a041a0 0.000 -0.009 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a1c0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a041c0 0.000 -0.008 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0000a1e0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a041e0 0.000 -0.007 0.000 0.000 0.000 NA 0.000 \r\n<          194 0 1815be04 43595011.956 105.359 40.180 2967.754 1.259 GOOD 0.083 \r\n<          194 0 02359e0b 43595018.364 82.101 45.378 2964.394 0.000 OBSL2 0.000 \r\n<          0 0 0005a220 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 02258220 0.000 -0.001 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0005a240 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 02258240 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 0005a260 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 02258260 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00022280 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 000222a0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 000222c0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 000222e0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          59 4 08119f04 19784649.048 -1697.276 40.617 11270.271 -0.406 GOOD 0.013 \r\n<          59 4 00b13f0b 19784654.114 -1320.105 37.078 11267.843 0.000 OBSL2 0.000 \r\n<          60 10 18019f24 20676119.555 2426.357 47.661 5537.208 0.000 NOIONOCORR 0.000 \r\n<          60 10 00a12329 0.000 1887.167 0.000 0.000 0.000 NA 0.000 \r\n<          58 11 08119f44 23007031.853 -3585.721 42.540 17527.469 -1.027 GOOD 0.024 \r\n<          58 11 00b13f4b 23007037.627 -2788.897 43.873 17525.518 0.000 OBSL2 0.000 \r\n<          43 3 08019f64 22109153.041 653.979 34.488 2875.611 0.000 NOIONOCORR 0.000 \r\n<          43 3 00a1236a 0.000 508.650 0.000 0.000 0.000 NA 0.000 \r\n<          49 6 08119f84 21145952.567 -3665.791 49.608 13987.188 0.206 GOOD 0.033 \r\n<          49 6 10b13f8b 21145960.005 -2851.174 46.300 13984.918 0.000 OBSL2 0.000 \r\n<          51 0 18119fa4 22949361.716 3724.046 48.048 1598.788 5.125 GOOD 0.031 \r\n<          51 0 00b13fab 22949370.526 2896.484 45.398 1596.718 0.000 OBSL2 0.000 \r\n<          50 5 18119fc4 19987988.748 -30.141 38.296 6750.071 0.488 GOOD 0.020 \r\n<          50 5 10b13fcb 19987994.167 -23.443 43.197 6747.661 0.000 OBSL2 0.000 \r\n<          42 8 18119fe4 24110164.746 -2951.318 46.765 7697.488 -2.593 GOOD 0.024 \r\n<          42 8 10b13feb 24110172.476 -2295.476 41.549 7695.458 0.000 OBSL2 0.000 \r\n<          0 0 00018000 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a12000 0.000 -0.015 0.000 0.000 0.000 NA 0.000 \r\n<          44 12 18119c24 23028956.405 3594.785 45.326 1587.448 -2.517 GOOD 0.033 \r\n<          44 12 10b13c2b 23028963.538 2795.949 40.845 1585.059 0.000 OBSL2 0.000 \r\n<          0 0 00018040 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a12040 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00018060 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a12060 0.000 0.001 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00018080 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a12080 0.000 -0.001 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 000180a0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00a120a0 0.000 -0.003 0.000 0.000 0.000 NA 0.000 \r\n<          16 0 08149cc4 40527641.107 -891.176 42.389 12619.062 0.015 GOOD 0.165 \r\n<          16 0 00349cc4 40527646.740 -688.872 40.549 12618.900 0.000 OBSB2 0.000 \r\n<          16 0 016420c9 0.000 -689.114 0.000 0.000 0.000 NA 0.000 \r\n<          46 0 08149ce4 26203507.728 2528.383 40.344 998.850 0.000 NOIONOCORR 0.000 \r\n<          46 0 002480e9 0.000 1955.106 0.000 0.000 0.000 NA 0.000 \r\n<          46 0 51743ce4 26203516.234 1954.975 45.261 998.249 0.000 OBSB2 0.000 \r\n<          51 0 08048101 0.000 834.000 0.000 0.000 0.000 NA 0.000 \r\n<          51 0 08048101 0.000 -4166.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642100 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          9 0 08149d24 41114161.025 -63.950 39.061 3429.762 0.063 GOOD 0.164 \r\n<          9 0 00349d24 41114162.707 -49.152 40.579 6268.900 0.000 OBSB2 0.000 \r\n<          9 0 01642129 0.000 -49.450 0.000 0.000 0.000 NA 0.000 \r\n<          18 0 08048142 0.000 2191.000 0.000 0.000 0.000 NA 0.000 \r\n<          18 0 08048141 0.000 -3000.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642140 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 00048160 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          38 0 08048162 0.000 -4864.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642160 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          43 0 08149d84 21976230.668 -767.926 53.000 14708.749 0.000 NOIONOCORR 0.000 \r\n<          43 0 00248189 0.000 -593.809 0.000 0.000 0.000 NA 0.000 \r\n<          43 0 41743d84 21976231.759 -593.806 51.238 13013.732 0.000 OBSB2 0.000 \r\n<          34 0 18149da4 24778973.970 -2726.753 45.887 20888.650 0.000 NOIONOCORR 0.000 \r\n<          34 0 002481a9 0.000 -2108.499 0.000 0.000 0.000 NA 0.000 \r\n<          34 0 51743da4 24778976.771 -2108.527 42.384 20888.250 0.000 OBSB2 0.000 \r\n<          0 0 000481c0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          10 0 080481c1 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 016421c0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          1 0 088481e1 0.000 834.000 0.000 0.000 0.000 NA 0.000 \r\n<          1 0 088481e1 0.000 -4166.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 016421e0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          37 0 18149e04 23644809.748 -209.827 51.046 8888.749 0.000 NOIONOCORR 0.000 \r\n<          37 0 00248209 0.000 -162.252 0.000 0.000 0.000 NA 0.000 \r\n<          37 0 51743e04 23644814.609 -162.173 47.800 8888.589 0.000 OBSB2 0.000 \r\n<          21 0 08149e24 24936225.322 -66.255 47.182 6239.049 0.000 NOIONOCORR 0.000 \r\n<          21 0 00248229 0.000 -51.232 0.000 0.000 0.000 NA 0.000 \r\n<          21 0 41743e24 24936224.946 -51.236 44.955 6237.648 0.000 OBSB2 0.000 \r\n<          55 0 08048241 0.000 11000.000 0.000 0.000 0.000 NA 0.000 \r\n<          55 0 08048241 0.000 -5000.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642240 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          23 0 08149e64 24335820.858 -2828.899 49.305 16609.148 0.000 NOIONOCORR 0.000 \r\n<          23 0 00248269 0.000 -2187.484 0.000 0.000 0.000 NA 0.000 \r\n<          23 0 41743e64 24335817.841 -2187.432 47.603 16608.648 0.000 OBSB2 0.000 \r\n<          6 0 08149e84 40542914.308 -698.666 37.528 8544.843 -0.444 GOOD 0.164 \r\n<          6 0 10349e84 40542914.850 -540.299 43.901 10378.661 0.000 OBSB2 0.000 \r\n<          6 0 01642289 0.000 -540.253 0.000 0.000 0.000 NA 0.000 \r\n<          27 0 080482a1 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          27 0 080482a2 0.000 -6363.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 016422a0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          28 0 08149ec4 23032309.590 2093.708 50.562 6769.050 0.000 NOIONOCORR 0.000 \r\n<          28 0 002482c9 0.000 1618.988 0.000 0.000 0.000 NA 0.000 \r\n<          28 0 41743ec4 23032311.068 1619.068 48.490 5230.733 0.000 OBSB2 0.000 \r\n<          11 0 18149ee4 22903570.657 -2050.778 48.744 18098.982 1.808 GOOD 0.166 \r\n<          11 0 10349ee4 22903569.907 -1585.855 52.205 18098.830 0.000 OBSB2 0.000 \r\n<          11 0 016422e9 0.000 -1585.792 0.000 0.000 0.000 NA 0.000 \r\n<          48 0 08048302 0.000 1990.000 0.000 0.000 0.000 NA 0.000 \r\n<          48 0 08048301 0.000 -2000.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642300 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          39 0 18149f24 40712703.926 -1342.518 42.649 15938.900 0.000 NOIONOCORR 0.000 \r\n<          39 0 00248329 0.000 -1038.120 0.000 0.000 0.000 NA 0.000 \r\n<          39 0 41743f24 40712706.354 -1038.160 42.958 13271.623 0.000 OBSB2 0.000 \r\n<          26 0 08048341 0.000 9000.000 0.000 0.000 0.000 NA 0.000 \r\n<          26 0 08048341 0.000 -7000.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 01642340 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          42 0 08149f64 25060321.026 2422.533 46.916 3378.669 0.000 NOIONOCORR 0.000 \r\n<          42 0 00248369 0.000 1873.256 0.000 0.000 0.000 NA 0.000 \r\n<          42 0 51743f64 25060334.513 1873.301 46.947 3378.249 0.000 OBSB2 0.000 \r\n<          14 0 08149f84 25485562.721 3126.919 44.053 1548.970 -1.473 GOOD 0.163 \r\n<          14 0 00349f84 25485565.097 2418.014 47.552 1548.810 0.000 OBSB2 0.000 \r\n<          14 0 01642389 0.000 2417.932 0.000 0.000 0.000 NA 0.000 \r\n<          58 0 08049fa4 29895620.607 806.953 51.603 11229.342 0.000 BADHEALTH 0.000 \r\n<          58 0 002483a9 0.000 623.987 0.000 0.000 0.000 NA 0.000 \r\n<          58 0 016423a9 0.000 623.987 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 826703c0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 826703e0 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 82670000 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 82670020 0.000 0.000 0.000 0.000 0.000 NA 0.000 \r\n<          0 0 82670040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n";
-    uint8_t aucLogToConvert[] = "#TRACKSTATA,COM1,0,52.5,FINESTEERING,2211,417770.000,02000000,457c,32768;SOL_COMPUTED,SINGLE,5.0,149,5,0,1810bc04,23701425.492,3789.992,46.788,2078.974,1.085,GOOD,0.244,5,0,11305c0b,23701430.037,2953.246,45.620,2072.914,0.000,OBSL2,0.000,29,0,0810bc24,23082310.768,2981.262,47.273,3828.954,-0.032,GOOD,0.247,29,0,01305c2b,23082313.700,2323.065,44.880,3823.754,0.000,OBSL2,0.000,19,0,0810bc44,24714583.651,-3486.828,44.074,21948.975,0.266,GOOD,0.242,19,0,01305c4b,24714585.894,-2717.014,41.115,21943.754,0.000,OBSL2,0.000,6,0,1810bc64,22530869.360,-3009.560,46.137,15678.695,-0.700,GOOD,0.248,6,0,11305c6b,22530873.571,-2345.113,45.456,15671.915,0.000,OBSL2,0.000,31,0,1810bc84,24133460.335,940.801,45.484,2898.935,-0.039,GOOD,0.245,31,0,11305c8b,24133463.193,733.093,45.643,2893.415,0.000,OBSL2,0.000,2,0,1810bca4,20963526.269,-712.720,52.205,11538.955,-0.451,GOOD,0.249,2,0,11305cab,20963524.462,-555.367,51.430,11533.754,0.000,OBSL2,0.000,20,0,1810bcc4,21742080.142,2309.293,50.589,5698.986,-0.339,GOOD,0.248,20,0,11305ccb,21742080.656,1799.452,46.530,5692.415,0.000,OBSL2,0.000,25,0,0810bce4,20665522.673,870.692,50.806,8086.716,-1.284,GOOD,0.248,25,0,01305ceb,20665526.038,678.462,48.855,8080.517,0.000,OBSL2,0.000,11,0,1810bd04,20362089.745,-601.177,51.571,11278.894,1.094,GOOD,0.249,11,0,11305d0b,20362090.656,-468.450,51.328,11272.415,0.000,OBSL2,0.000,0,0,0000a120,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04120,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0000a140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04140,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a160,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04160,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a180,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04180,0.000,-0.005,0.000,0.000,0.000,NA,0.000,0,0,0000a1a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041a0,0.000,-0.009,0.000,0.000,0.000,NA,0.000,0,0,0000a1c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041c0,0.000,-0.008,0.000,0.000,0.000,NA,0.000,0,0,0000a1e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041e0,0.000,-0.007,0.000,0.000,0.000,NA,0.000,194,0,1815be04,43595011.956,105.359,40.180,2967.754,1.259,GOOD,0.083,194,0,02359e0b,43595018.364,82.101,45.378,2964.394,0.000,OBSL2,0.000,0,0,0005a220,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258220,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0005a240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,0005a260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00022280,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,59,4,08119f04,19784649.048,-1697.276,40.617,11270.271,-0.406,GOOD,0.013,59,4,00b13f0b,19784654.114,-1320.105,37.078,11267.843,0.000,OBSL2,0.000,60,10,18019f24,20676119.555,2426.357,47.661,5537.208,0.000,NOIONOCORR,0.000,60,10,00a12329,0.000,1887.167,0.000,0.000,0.000,NA,0.000,58,11,08119f44,23007031.853,-3585.721,42.540,17527.469,-1.027,GOOD,0.024,58,11,00b13f4b,23007037.627,-2788.897,43.873,17525.518,0.000,OBSL2,0.000,43,3,08019f64,22109153.041,653.979,34.488,2875.611,0.000,NOIONOCORR,0.000,43,3,00a1236a,0.000,508.650,0.000,0.000,0.000,NA,0.000,49,6,08119f84,21145952.567,-3665.791,49.608,13987.188,0.206,GOOD,0.033,49,6,10b13f8b,21145960.005,-2851.174,46.300,13984.918,0.000,OBSL2,0.000,51,0,18119fa4,22949361.716,3724.046,48.048,1598.788,5.125,GOOD,0.031,51,0,00b13fab,22949370.526,2896.484,45.398,1596.718,0.000,OBSL2,0.000,50,5,18119fc4,19987988.748,-30.141,38.296,6750.071,0.488,GOOD,0.020,50,5,10b13fcb,19987994.167,-23.443,43.197,6747.661,0.000,OBSL2,0.000,42,8,18119fe4,24110164.746,-2951.318,46.765,7697.488,-2.593,GOOD,0.024,42,8,10b13feb,24110172.476,-2295.476,41.549,7695.458,0.000,OBSL2,0.000,0,0,00018000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12000,0.000,-0.015,0.000,0.000,0.000,NA,0.000,44,12,18119c24,23028956.405,3594.785,45.326,1587.448,-2.517,GOOD,0.033,44,12,10b13c2b,23028963.538,2795.949,40.845,1585.059,0.000,OBSL2,0.000,0,0,00018040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00018060,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12060,0.000,0.001,0.000,0.000,0.000,NA,0.000,0,0,00018080,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12080,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,000180a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a120a0,0.000,-0.003,0.000,0.000,0.000,NA,0.000,16,0,08149cc4,40527641.107,-891.176,42.389,12619.062,0.015,GOOD,0.165,16,0,00349cc4,40527646.740,-688.872,40.549,12618.900,0.000,OBSB2,0.000,16,0,016420c9,0.000,-689.114,0.000,0.000,0.000,NA,0.000,46,0,08149ce4,26203507.728,2528.383,40.344,998.850,0.000,NOIONOCORR,0.000,46,0,002480e9,0.000,1955.106,0.000,0.000,0.000,NA,0.000,46,0,51743ce4,26203516.234,1954.975,45.261,998.249,0.000,OBSB2,0.000,51,0,08048101,0.000,834.000,0.000,0.000,0.000,NA,0.000,51,0,08048101,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,01642100,0.000,0.000,0.000,0.000,0.000,NA,0.000,9,0,08149d24,41114161.025,-63.950,39.061,3429.762,0.063,GOOD,0.164,9,0,00349d24,41114162.707,-49.152,40.579,6268.900,0.000,OBSB2,0.000,9,0,01642129,0.000,-49.450,0.000,0.000,0.000,NA,0.000,18,0,08048142,0.000,2191.000,0.000,0.000,0.000,NA,0.000,18,0,08048141,0.000,-3000.000,0.000,0.000,0.000,NA,0.000,0,0,01642140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00048160,0.000,0.000,0.000,0.000,0.000,NA,0.000,38,0,08048162,0.000,-4864.000,0.000,0.000,0.000,NA,0.000,0,0,01642160,0.000,0.000,0.000,0.000,0.000,NA,0.000,43,0,08149d84,21976230.668,-767.926,53.000,14708.749,0.000,NOIONOCORR,0.000,43,0,00248189,0.000,-593.809,0.000,0.000,0.000,NA,0.000,43,0,41743d84,21976231.759,-593.806,51.238,13013.732,0.000,OBSB2,0.000,34,0,18149da4,24778973.970,-2726.753,45.887,20888.650,0.000,NOIONOCORR,0.000,34,0,002481a9,0.000,-2108.499,0.000,0.000,0.000,NA,0.000,34,0,51743da4,24778976.771,-2108.527,42.384,20888.250,0.000,OBSB2,0.000,0,0,000481c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,10,0,080481c1,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,016421c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,834.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,016421e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,37,0,18149e04,23644809.748,-209.827,51.046,8888.749,0.000,NOIONOCORR,0.000,37,0,00248209,0.000,-162.252,0.000,0.000,0.000,NA,0.000,37,0,51743e04,23644814.609,-162.173,47.800,8888.589,0.000,OBSB2,0.000,21,0,08149e24,24936225.322,-66.255,47.182,6239.049,0.000,NOIONOCORR,0.000,21,0,00248229,0.000,-51.232,0.000,0.000,0.000,NA,0.000,21,0,41743e24,24936224.946,-51.236,44.955,6237.648,0.000,OBSB2,0.000,55,0,08048241,0.000,11000.000,0.000,0.000,0.000,NA,0.000,55,0,08048241,0.000,-5000.000,0.000,0.000,0.000,NA,0.000,0,0,01642240,0.000,0.000,0.000,0.000,0.000,NA,0.000,23,0,08149e64,24335820.858,-2828.899,49.305,16609.148,0.000,NOIONOCORR,0.000,23,0,00248269,0.000,-2187.484,0.000,0.000,0.000,NA,0.000,23,0,41743e64,24335817.841,-2187.432,47.603,16608.648,0.000,OBSB2,0.000,6,0,08149e84,40542914.308,-698.666,37.528,8544.843,-0.444,GOOD,0.164,6,0,10349e84,40542914.850,-540.299,43.901,10378.661,0.000,OBSB2,0.000,6,0,01642289,0.000,-540.253,0.000,0.000,0.000,NA,0.000,27,0,080482a1,0.000,0.000,0.000,0.000,0.000,NA,0.000,27,0,080482a2,0.000,-6363.000,0.000,0.000,0.000,NA,0.000,0,0,016422a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,28,0,08149ec4,23032309.590,2093.708,50.562,6769.050,0.000,NOIONOCORR,0.000,28,0,002482c9,0.000,1618.988,0.000,0.000,0.000,NA,0.000,28,0,41743ec4,23032311.068,1619.068,48.490,5230.733,0.000,OBSB2,0.000,11,0,18149ee4,22903570.657,-2050.778,48.744,18098.982,1.808,GOOD,0.166,11,0,10349ee4,22903569.907,-1585.855,52.205,18098.830,0.000,OBSB2,0.000,11,0,016422e9,0.000,-1585.792,0.000,0.000,0.000,NA,0.000,48,0,08048302,0.000,1990.000,0.000,0.000,0.000,NA,0.000,48,0,08048301,0.000,-2000.000,0.000,0.000,0.000,NA,0.000,0,0,01642300,0.000,0.000,0.000,0.000,0.000,NA,0.000,39,0,18149f24,40712703.926,-1342.518,42.649,15938.900,0.000,NOIONOCORR,0.000,39,0,00248329,0.000,-1038.120,0.000,0.000,0.000,NA,0.000,39,0,41743f24,40712706.354,-1038.160,42.958,13271.623,0.000,OBSB2,0.000,26,0,08048341,0.000,9000.000,0.000,0.000,0.000,NA,0.000,26,0,08048341,0.000,-7000.000,0.000,0.000,0.000,NA,0.000,0,0,01642340,0.000,0.000,0.000,0.000,0.000,NA,0.000,42,0,08149f64,25060321.026,2422.533,46.916,3378.669,0.000,NOIONOCORR,0.000,42,0,00248369,0.000,1873.256,0.000,0.000,0.000,NA,0.000,42,0,51743f64,25060334.513,1873.301,46.947,3378.249,0.000,OBSB2,0.000,14,0,08149f84,25485562.721,3126.919,44.053,1548.970,-1.473,GOOD,0.163,14,0,00349f84,25485565.097,2418.014,47.552,1548.810,0.000,OBSB2,0.000,14,0,01642389,0.000,2417.932,0.000,0.000,0.000,NA,0.000,58,0,08049fa4,29895620.607,806.953,51.603,11229.342,0.000,BADHEALTH,0.000,58,0,002483a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,58,0,016423a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,0,0,826703c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,826703e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670020,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670040,0.000,0.000,0.000,0.000,0.000,NA,0.000*506ac68d";
+    uint8_t aucLogToConvert[] = "#TRACKSTATA,COM1,0,52.5,FINESTEERING,2211,417770.000,02000000,457c,32768;SOL_COMPUTED,SINGLE,5.0,149,5,0,1810bc04,23701425.492,3789.992,46.788,2078.974,1.085,GOOD,0.244,5,0,11305c0b,23701430.037,2953.246,45.620,2072.914,0.000,OBSL2,0.000,29,0,0810bc24,23082310.768,2981.262,47.273,3828.954,-0.032,GOOD,0.247,29,0,01305c2b,23082313.700,2323.065,44.880,3823.754,0.000,OBSL2,0.000,19,0,0810bc44,24714583.651,-3486.828,44.074,21948.975,0.266,GOOD,0.242,19,0,01305c4b,24714585.894,-2717.014,41.115,21943.754,0.000,OBSL2,0.000,6,0,1810bc64,22530869.360,-3009.560,46.137,15678.695,-0.700,GOOD,0.248,6,0,11305c6b,22530873.571,-2345.113,45.456,15671.915,0.000,OBSL2,0.000,31,0,1810bc84,24133460.335,940.801,45.484,2898.935,-0.039,GOOD,0.245,31,0,11305c8b,24133463.193,733.093,45.643,2893.415,0.000,OBSL2,0.000,2,0,1810bca4,20963526.269,-712.720,52.205,11538.955,-0.451,GOOD,0.249,2,0,11305cab,20963524.462,-555.367,51.430,11533.754,0.000,OBSL2,0.000,20,0,1810bcc4,21742080.142,2309.293,50.589,5698.986,-0.339,GOOD,0.248,20,0,11305ccb,21742080.656,1799.452,46.530,5692.415,0.000,OBSL2,0.000,25,0,0810bce4,20665522.673,870.692,50.806,8086.716,-1.284,GOOD,0.248,25,0,01305ceb,20665526.038,678.462,48.855,8080.517,0.000,OBSL2,0.000,11,0,1810bd04,20362089.745,-601.177,51.571,11278.894,1.094,GOOD,0.249,11,0,11305d0b,20362090.656,-468.450,51.328,11272.415,0.000,OBSL2,0.000,0,0,0000a120,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04120,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0000a140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04140,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a160,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04160,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a180,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04180,0.000,-0.005,0.000,0.000,0.000,NA,0.000,0,0,0000a1a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041a0,0.000,-0.009,0.000,0.000,0.000,NA,0.000,0,0,0000a1c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041c0,0.000,-0.008,0.000,0.000,0.000,NA,0.000,0,0,0000a1e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041e0,0.000,-0.007,0.000,0.000,0.000,NA,0.000,194,0,1815be04,43595011.956,105.359,40.180,2967.754,1.259,GOOD,0.083,194,0,02359e0b,43595018.364,82.101,45.378,2964.394,0.000,OBSL2,0.000,0,0,0005a220,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258220,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0005a240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,0005a260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00022280,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,59,4,08119f04,19784649.048,-1697.276,40.617,11270.271,-0.406,GOOD,0.013,59,4,00b13f0b,19784654.114,-1320.105,37.078,11267.843,0.000,OBSL2,0.000,60,10,18019f24,20676119.555,2426.357,47.661,5537.208,0.000,NOIONOCORR,0.000,60,10,00a12329,0.000,1887.167,0.000,0.000,0.000,NA,0.000,58,11,08119f44,23007031.853,-3585.721,42.540,17527.469,-1.027,GOOD,0.024,58,11,00b13f4b,23007037.627,-2788.897,43.873,17525.518,0.000,OBSL2,0.000,43,3,08019f64,22109153.041,653.979,34.488,2875.611,0.000,NOIONOCORR,0.000,43,3,00a1236a,0.000,508.650,0.000,0.000,0.000,NA,0.000,49,6,08119f84,21145952.567,-3665.791,49.608,13987.188,0.206,GOOD,0.033,49,6,10b13f8b,21145960.005,-2851.174,46.300,13984.918,0.000,OBSL2,0.000,51,0,18119fa4,22949361.716,3724.046,48.048,1598.788,5.125,GOOD,0.031,51,0,00b13fab,22949370.526,2896.484,45.398,1596.718,0.000,OBSL2,0.000,50,5,18119fc4,19987988.748,-30.141,38.296,6750.071,0.488,GOOD,0.020,50,5,10b13fcb,19987994.167,-23.443,43.197,6747.661,0.000,OBSL2,0.000,42,8,18119fe4,24110164.746,-2951.318,46.765,7697.488,-2.593,GOOD,0.024,42,8,10b13feb,24110172.476,-2295.476,41.549,7695.458,0.000,OBSL2,0.000,0,0,00018000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12000,0.000,-0.015,0.000,0.000,0.000,NA,0.000,44,12,18119c24,23028956.405,3594.785,45.326,1587.448,-2.517,GOOD,0.033,44,12,10b13c2b,23028963.538,2795.949,40.845,1585.059,0.000,OBSL2,0.000,0,0,00018040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00018060,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12060,0.000,0.001,0.000,0.000,0.000,NA,0.000,0,0,00018080,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12080,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,000180a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a120a0,0.000,-0.003,0.000,0.000,0.000,NA,0.000,16,0,08149cc4,40527641.107,-891.176,42.389,12619.062,0.015,GOOD,0.165,16,0,00349cc4,40527646.740,-688.872,40.549,12618.900,0.000,OBSB2,0.000,16,0,016420c9,0.000,-689.114,0.000,0.000,0.000,NA,0.000,46,0,08149ce4,26203507.728,2528.383,40.344,998.850,0.000,NOIONOCORR,0.000,46,0,002480e9,0.000,1955.106,0.000,0.000,0.000,NA,0.000,46,0,51743ce4,26203516.234,1954.975,45.261,998.249,0.000,OBSB2,0.000,51,0,08048101,0.000,834.000,0.000,0.000,0.000,NA,0.000,51,0,08048101,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,01642100,0.000,0.000,0.000,0.000,0.000,NA,0.000,9,0,08149d24,41114161.025,-63.950,39.061,3429.762,0.063,GOOD,0.164,9,0,00349d24,41114162.707,-49.152,40.579,6268.900,0.000,OBSB2,0.000,9,0,01642129,0.000,-49.450,0.000,0.000,0.000,NA,0.000,18,0,08048142,0.000,2191.000,0.000,0.000,0.000,NA,0.000,18,0,08048141,0.000,-3000.000,0.000,0.000,0.000,NA,0.000,0,0,01642140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00048160,0.000,0.000,0.000,0.000,0.000,NA,0.000,38,0,08048162,0.000,-4864.000,0.000,0.000,0.000,NA,0.000,0,0,01642160,0.000,0.000,0.000,0.000,0.000,NA,0.000,43,0,08149d84,21976230.668,-767.926,53.000,14708.749,0.000,NOIONOCORR,0.000,43,0,00248189,0.000,-593.809,0.000,0.000,0.000,NA,0.000,43,0,41743d84,21976231.759,-593.806,51.238,13013.732,0.000,OBSB2,0.000,34,0,18149da4,24778973.970,-2726.753,45.887,20888.650,0.000,NOIONOCORR,0.000,34,0,002481a9,0.000,-2108.499,0.000,0.000,0.000,NA,0.000,34,0,51743da4,24778976.771,-2108.527,42.384,20888.250,0.000,OBSB2,0.000,0,0,000481c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,10,0,080481c1,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,016421c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,834.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,016421e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,37,0,18149e04,23644809.748,-209.827,51.046,8888.749,0.000,NOIONOCORR,0.000,37,0,00248209,0.000,-162.252,0.000,0.000,0.000,NA,0.000,37,0,51743e04,23644814.609,-162.173,47.800,8888.589,0.000,OBSB2,0.000,21,0,08149e24,24936225.322,-66.255,47.182,6239.049,0.000,NOIONOCORR,0.000,21,0,00248229,0.000,-51.232,0.000,0.000,0.000,NA,0.000,21,0,41743e24,24936224.946,-51.236,44.955,6237.648,0.000,OBSB2,0.000,55,0,08048241,0.000,11000.000,0.000,0.000,0.000,NA,0.000,55,0,08048241,0.000,-5000.000,0.000,0.000,0.000,NA,0.000,0,0,01642240,0.000,0.000,0.000,0.000,0.000,NA,0.000,23,0,08149e64,24335820.858,-2828.899,49.305,16609.148,0.000,NOIONOCORR,0.000,23,0,00248269,0.000,-2187.484,0.000,0.000,0.000,NA,0.000,23,0,41743e64,24335817.841,-2187.432,47.603,16608.648,0.000,OBSB2,0.000,6,0,08149e84,40542914.308,-698.666,37.528,8544.843,-0.444,GOOD,0.164,6,0,10349e84,40542914.850,-540.299,43.901,10378.661,0.000,OBSB2,0.000,6,0,01642289,0.000,-540.253,0.000,0.000,0.000,NA,0.000,27,0,080482a1,0.000,0.000,0.000,0.000,0.000,NA,0.000,27,0,080482a2,0.000,-6363.000,0.000,0.000,0.000,NA,0.000,0,0,016422a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,28,0,08149ec4,23032309.590,2093.708,50.562,6769.050,0.000,NOIONOCORR,0.000,28,0,002482c9,0.000,1618.988,0.000,0.000,0.000,NA,0.000,28,0,41743ec4,23032311.068,1619.068,48.490,5230.733,0.000,OBSB2,0.000,11,0,18149ee4,22903570.657,-2050.778,48.744,18098.982,1.808,GOOD,0.166,11,0,10349ee4,22903569.907,-1585.855,52.205,18098.830,0.000,OBSB2,0.000,11,0,016422e9,0.000,-1585.792,0.000,0.000,0.000,NA,0.000,48,0,08048302,0.000,1990.000,0.000,0.000,0.000,NA,0.000,48,0,08048301,0.000,-2000.000,0.000,0.000,0.000,NA,0.000,0,0,01642300,0.000,0.000,0.000,0.000,0.000,NA,0.000,39,0,18149f24,40712703.926,-1342.518,42.649,15938.900,0.000,NOIONOCORR,0.000,39,0,00248329,0.000,-1038.120,0.000,0.000,0.000,NA,0.000,39,0,41743f24,40712706.354,-1038.160,42.958,13271.623,0.000,OBSB2,0.000,26,0,08048341,0.000,9000.000,0.000,0.000,0.000,NA,0.000,26,0,08048341,0.000,-7000.000,0.000,0.000,0.000,NA,0.000,0,0,01642340,0.000,0.000,0.000,0.000,0.000,NA,0.000,42,0,08149f64,25060321.026,2422.533,46.916,3378.669,0.000,NOIONOCORR,0.000,42,0,00248369,0.000,1873.256,0.000,0.000,0.000,NA,0.000,42,0,51743f64,25060334.513,1873.301,46.947,3378.249,0.000,OBSB2,0.000,14,0,08149f84,25485562.721,3126.919,44.053,1548.970,-1.473,GOOD,0.163,14,0,00349f84,25485565.097,2418.014,47.552,1548.810,0.000,OBSB2,0.000,14,0,01642389,0.000,2417.932,0.000,0.000,0.000,NA,0.000,58,0,08049fa4,29895620.607,806.953,51.603,11229.342,0.000,BADHEALTH,0.000,58,0,002483a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,58,0,016423a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,0,0,826703c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,826703e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670020,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670040,0.000,0.000,0.000,0.000,0.000,NA,0.000*506ac68d\r\n";
     MessageDataStruct stExpectedMessageData(aucLog, sizeof(aucLog) - 1, 73);
     ASSERT_EQ(DecodeEncodeTest::SUCCESS, TestConversion(ENCODE_FORMAT::ABBREV_ASCII, aucLogToConvert, &stExpectedMessageData));
 }
@@ -3541,7 +4260,7 @@ TEST_F(DecodeEncodeTest, CONVERSION_ASC_TO_ABB_FIELDS_AFTER_ARRAY)
 // -------------------------------------------------------------------------------------------------------
 TEST_F(DecodeEncodeTest, CONVERSION_TO_FLAT_BIN_HEADER_SHORT_ASC_TO_ASC)
 {
-    unsigned char aucLog1[] = "#INSPVAA,COM1,0,52.5,FINESTEERING,2174,397710.000,02000000,18bc,16649;2174,397710.000000000,51.15044562951,-114.03068302183,1079.6234,0.0020,0.0018,-0.0026,0.728127738,0.536322202,-0.000000000,WAITING_AZIMUTH*259ccd57";
+    unsigned char aucLog1[] = "#INSPVAA,COM1,0,52.5,FINESTEERING,2174,397710.000,02000000,18bc,16649;2174,397710.000000000,51.15044562951,-114.03068302183,1079.6234,0.0020,0.0018,-0.0026,0.728127738,0.536322202,-0.000000000,WAITING_AZIMUTH*259ccd57\r\n";
     unsigned char aucLog2[] = "%INSPVASA,2174,397710.000;2174,397710.000000000,51.15044562951,-114.03068302183,1079.6234,0.0020,0.0018,-0.0026,0.728127738,0.536322202,-0.000000000,WAITING_AZIMUTH*e632993c\r\n";
     ConversionFlatBinaryHelper<void, Oem4BinaryShortHeader>(aucLog1, aucLog2);
 }
@@ -3591,7 +4310,7 @@ TEST_F(DecodeEncodeTest, CONVERSION_TO_FLAT_BIN_BESTPOS_ASC_AND_BIN)
 TEST_F(DecodeEncodeTest, CONVERSION_TO_FLAT_BIN_LOGLIST_ABB_AND_ASC)
 {
     uint8_t aucLog1[] = "<LOGLIST COM1 0 54.5 UNKNOWN 0 588960.000 024d4020 c00c 32768\r\n<     6\r\n<          COM1 RXSTATUSEVENTA ONNEW 0.000000 0.000000 HOLD\r\n<          COM1 DEBUGBUFFER ONCHANGED 0.000000 0.000000 NOHOLD\r\n<          COM1 LOGLIST ONTIME 10.000000 0.000000 NOHOLD\r\n<          COM1 LOGLISTA ONTIME 10.000000 0.000000 NOHOLD\r\n<          CCOM1 FILTINSPVACMPB ONTIME 0.050000 0.000000 HOLD\r\n<          CCOM1 INSPVASDCMPB ONTIME 1.000000 0.000000 HOLD\r\n";
-    uint8_t aucLog2[] = "#LOGLISTA,COM1,0,54.5,UNKNOWN,0,588960.000,024d4020,c00c,32768;6,COM1,RXSTATUSEVENTA,ONNEW,0.000000,0.000000,HOLD,COM1,DEBUGBUFFER,ONCHANGED,0.000000,0.000000,NOHOLD,COM1,LOGLIST,ONTIME,10.000000,0.000000,NOHOLD,COM1,LOGLISTA,ONTIME,10.000000,0.000000,NOHOLD,CCOM1,FILTINSPVACMPB,ONTIME,0.050000,0.000000,HOLD,CCOM1,INSPVASDCMPB,ONTIME,1.000000,0.000000,HOLD*2ca1f24f";
+    uint8_t aucLog2[] = "#LOGLISTA,COM1,0,54.5,UNKNOWN,0,588960.000,024d4020,c00c,32768;6,COM1,RXSTATUSEVENTA,ONNEW,0.000000,0.000000,HOLD,COM1,DEBUGBUFFER,ONCHANGED,0.000000,0.000000,NOHOLD,COM1,LOGLIST,ONTIME,10.000000,0.000000,NOHOLD,COM1,LOGLISTA,ONTIME,10.000000,0.000000,NOHOLD,CCOM1,FILTINSPVACMPB,ONTIME,0.050000,0.000000,HOLD,CCOM1,INSPVASDCMPB,ONTIME,1.000000,0.000000,HOLD*2ca1f24f\r\n";
     ConversionFlatBinaryHelper<LOGLIST>(aucLog1, aucLog2);
 }
 
@@ -3618,8 +4337,8 @@ TEST_F(DecodeEncodeTest, CONVERSION_TO_FLAT_BIN_RAWGPSSUBFRAME_ASC_AND_BIN)
 
 TEST_F(DecodeEncodeTest, CONVERSION_TO_FLAT_BIN_TRACKSTAT_ABB_AND_ASC)
 {
-    uint8_t aucLog1[] = "<TRACKSTAT COM1 0 52.5 FINESTEERING 2211 417770.000 02000000 457c 32768\r\n<     SOL_COMPUTED SINGLE 5.0 149\r\n<          5 0 1810bc04 23701425.492 3789.992 46.788 2078.974 1.085 GOOD 0.244\r\n<          5 0 11305c0b 23701430.037 2953.246 45.620 2072.914 0.000 OBSL2 0.000\r\n<          29 0 0810bc24 23082310.768 2981.262 47.273 3828.954 -0.032 GOOD 0.247\r\n<          29 0 01305c2b 23082313.700 2323.065 44.880 3823.754 0.000 OBSL2 0.000\r\n<          19 0 0810bc44 24714583.651 -3486.828 44.074 21948.975 0.266 GOOD 0.242\r\n<          19 0 01305c4b 24714585.894 -2717.014 41.115 21943.754 0.000 OBSL2 0.000\r\n<          6 0 1810bc64 22530869.360 -3009.560 46.137 15678.695 -0.700 GOOD 0.248\r\n<          6 0 11305c6b 22530873.571 -2345.113 45.456 15671.915 0.000 OBSL2 0.000\r\n<          31 0 1810bc84 24133460.335 940.801 45.484 2898.935 -0.039 GOOD 0.245\r\n<          31 0 11305c8b 24133463.193 733.093 45.643 2893.415 0.000 OBSL2 0.000\r\n<          2 0 1810bca4 20963526.269 -712.720 52.205 11538.955 -0.451 GOOD 0.249\r\n<          2 0 11305cab 20963524.462 -555.367 51.430 11533.754 0.000 OBSL2 0.000\r\n<          20 0 1810bcc4 21742080.142 2309.293 50.589 5698.986 -0.339 GOOD 0.248\r\n<          20 0 11305ccb 21742080.656 1799.452 46.530 5692.415 0.000 OBSL2 0.000\r\n<          25 0 0810bce4 20665522.673 870.692 50.806 8086.716 -1.284 GOOD 0.248\r\n<          25 0 01305ceb 20665526.038 678.462 48.855 8080.517 0.000 OBSL2 0.000\r\n<          11 0 1810bd04 20362089.745 -601.177 51.571 11278.894 1.094 GOOD 0.249\r\n<          11 0 11305d0b 20362090.656 -468.450 51.328 11272.415 0.000 OBSL2 0.000\r\n<          0 0 0000a120 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04120 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a140 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04140 0.000 -0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04160 0.000 -0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a180 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04180 0.000 -0.005 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041a0 0.000 -0.009 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041c0 0.000 -0.008 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041e0 0.000 -0.007 0.000 0.000 0.000 NA 0.000\r\n<          194 0 1815be04 43595011.956 105.359 40.180 2967.754 1.259 GOOD 0.083\r\n<          194 0 02359e0b 43595018.364 82.101 45.378 2964.394 0.000 OBSL2 0.000\r\n<          0 0 0005a220 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258220 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0005a240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0005a260 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258260 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00022280 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          59 4 08119f04 19784649.048 -1697.276 40.617 11270.271 -0.406 GOOD 0.013\r\n<          59 4 00b13f0b 19784654.114 -1320.105 37.078 11267.843 0.000 OBSL2 0.000\r\n<          60 10 18019f24 20676119.555 2426.357 47.661 5537.208 0.000 NOIONOCORR 0.000\r\n<          60 10 00a12329 0.000 1887.167 0.000 0.000 0.000 NA 0.000\r\n<          58 11 08119f44 23007031.853 -3585.721 42.540 17527.469 -1.027 GOOD 0.024\r\n<          58 11 00b13f4b 23007037.627 -2788.897 43.873 17525.518 0.000 OBSL2 0.000\r\n<          43 3 08019f64 22109153.041 653.979 34.488 2875.611 0.000 NOIONOCORR 0.000\r\n<          43 3 00a1236a 0.000 508.650 0.000 0.000 0.000 NA 0.000\r\n<          49 6 08119f84 21145952.567 -3665.791 49.608 13987.188 0.206 GOOD 0.033\r\n<          49 6 10b13f8b 21145960.005 -2851.174 46.300 13984.918 0.000 OBSL2 0.000\r\n<          51 0 18119fa4 22949361.716 3724.046 48.048 1598.788 5.125 GOOD 0.031\r\n<          51 0 00b13fab 22949370.526 2896.484 45.398 1596.718 0.000 OBSL2 0.000\r\n<          50 5 18119fc4 19987988.748 -30.141 38.296 6750.071 0.488 GOOD 0.020\r\n<          50 5 10b13fcb 19987994.167 -23.443 43.197 6747.661 0.000 OBSL2 0.000\r\n<          42 8 18119fe4 24110164.746 -2951.318 46.765 7697.488 -2.593 GOOD 0.024\r\n<          42 8 10b13feb 24110172.476 -2295.476 41.549 7695.458 0.000 OBSL2 0.000\r\n<          0 0 00018000 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12000 0.000 -0.015 0.000 0.000 0.000 NA 0.000\r\n<          44 12 18119c24 23028956.405 3594.785 45.326 1587.448 -2.517 GOOD 0.033\r\n<          44 12 10b13c2b 23028963.538 2795.949 40.845 1585.059 0.000 OBSL2 0.000\r\n<          0 0 00018040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00018060 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12060 0.000 0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00018080 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12080 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000180a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a120a0 0.000 -0.003 0.000 0.000 0.000 NA 0.000\r\n<          16 0 08149cc4 40527641.107 -891.176 42.389 12619.062 0.015 GOOD 0.165\r\n<          16 0 00349cc4 40527646.740 -688.872 40.549 12618.900 0.000 OBSB2 0.000\r\n<          16 0 016420c9 0.000 -689.114 0.000 0.000 0.000 NA 0.000\r\n<          46 0 08149ce4 26203507.728 2528.383 40.344 998.850 0.000 NOIONOCORR 0.000\r\n<          46 0 002480e9 0.000 1955.106 0.000 0.000 0.000 NA 0.000\r\n<          46 0 51743ce4 26203516.234 1954.975 45.261 998.249 0.000 OBSB2 0.000\r\n<          51 0 08048101 0.000 834.000 0.000 0.000 0.000 NA 0.000\r\n<          51 0 08048101 0.000 -4166.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642100 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          9 0 08149d24 41114161.025 -63.950 39.061 3429.762 0.063 GOOD 0.164\r\n<          9 0 00349d24 41114162.707 -49.152 40.579 6268.900 0.000 OBSB2 0.000\r\n<          9 0 01642129 0.000 -49.450 0.000 0.000 0.000 NA 0.000\r\n<          18 0 08048142 0.000 2191.000 0.000 0.000 0.000 NA 0.000\r\n<          18 0 08048141 0.000 -3000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642140 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00048160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          38 0 08048162 0.000 -4864.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          43 0 08149d84 21976230.668 -767.926 53.000 14708.749 0.000 NOIONOCORR 0.000\r\n<          43 0 00248189 0.000 -593.809 0.000 0.000 0.000 NA 0.000\r\n<          43 0 41743d84 21976231.759 -593.806 51.238 13013.732 0.000 OBSB2 0.000\r\n<          34 0 18149da4 24778973.970 -2726.753 45.887 20888.650 0.000 NOIONOCORR 0.000\r\n<          34 0 002481a9 0.000 -2108.499 0.000 0.000 0.000 NA 0.000\r\n<          34 0 51743da4 24778976.771 -2108.527 42.384 20888.250 0.000 OBSB2 0.000\r\n<          0 0 000481c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          10 0 080481c1 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016421c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          1 0 088481e1 0.000 834.000 0.000 0.000 0.000 NA 0.000\r\n<          1 0 088481e1 0.000 -4166.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016421e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          37 0 18149e04 23644809.748 -209.827 51.046 8888.749 0.000 NOIONOCORR 0.000\r\n<          37 0 00248209 0.000 -162.252 0.000 0.000 0.000 NA 0.000\r\n<          37 0 51743e04 23644814.609 -162.173 47.800 8888.589 0.000 OBSB2 0.000\r\n<          21 0 08149e24 24936225.322 -66.255 47.182 6239.049 0.000 NOIONOCORR 0.000\r\n<          21 0 00248229 0.000 -51.232 0.000 0.000 0.000 NA 0.000\r\n<          21 0 41743e24 24936224.946 -51.236 44.955 6237.648 0.000 OBSB2 0.000\r\n<          55 0 08048241 0.000 11000.000 0.000 0.000 0.000 NA 0.000\r\n<          55 0 08048241 0.000 -5000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          23 0 08149e64 24335820.858 -2828.899 49.305 16609.148 0.000 NOIONOCORR 0.000\r\n<          23 0 00248269 0.000 -2187.484 0.000 0.000 0.000 NA 0.000\r\n<          23 0 41743e64 24335817.841 -2187.432 47.603 16608.648 0.000 OBSB2 0.000\r\n<          6 0 08149e84 40542914.308 -698.666 37.528 8544.843 -0.444 GOOD 0.164\r\n<          6 0 10349e84 40542914.850 -540.299 43.901 10378.661 0.000 OBSB2 0.000\r\n<          6 0 01642289 0.000 -540.253 0.000 0.000 0.000 NA 0.000\r\n<          27 0 080482a1 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          27 0 080482a2 0.000 -6363.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016422a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          28 0 08149ec4 23032309.590 2093.708 50.562 6769.050 0.000 NOIONOCORR 0.000\r\n<          28 0 002482c9 0.000 1618.988 0.000 0.000 0.000 NA 0.000\r\n<          28 0 41743ec4 23032311.068 1619.068 48.490 5230.733 0.000 OBSB2 0.000\r\n<          11 0 18149ee4 22903570.657 -2050.778 48.744 18098.982 1.808 GOOD 0.166\r\n<          11 0 10349ee4 22903569.907 -1585.855 52.205 18098.830 0.000 OBSB2 0.000\r\n<          11 0 016422e9 0.000 -1585.792 0.000 0.000 0.000 NA 0.000\r\n<          48 0 08048302 0.000 1990.000 0.000 0.000 0.000 NA 0.000\r\n<          48 0 08048301 0.000 -2000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642300 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          39 0 18149f24 40712703.926 -1342.518 42.649 15938.900 0.000 NOIONOCORR 0.000\r\n<          39 0 00248329 0.000 -1038.120 0.000 0.000 0.000 NA 0.000\r\n<          39 0 41743f24 40712706.354 -1038.160 42.958 13271.623 0.000 OBSB2 0.000\r\n<          26 0 08048341 0.000 9000.000 0.000 0.000 0.000 NA 0.000\r\n<          26 0 08048341 0.000 -7000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642340 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          42 0 08149f64 25060321.026 2422.533 46.916 3378.669 0.000 NOIONOCORR 0.000\r\n<          42 0 00248369 0.000 1873.256 0.000 0.000 0.000 NA 0.000\r\n<          42 0 51743f64 25060334.513 1873.301 46.947 3378.249 0.000 OBSB2 0.000\r\n<          14 0 08149f84 25485562.721 3126.919 44.053 1548.970 -1.473 GOOD 0.163\r\n<          14 0 00349f84 25485565.097 2418.014 47.552 1548.810 0.000 OBSB2 0.000\r\n<          14 0 01642389 0.000 2417.932 0.000 0.000 0.000 NA 0.000\r\n<          58 0 08049fa4 29895620.607 806.953 51.603 11229.342 0.000 BADHEALTH 0.000\r\n<          58 0 002483a9 0.000 623.987 0.000 0.000 0.000 NA 0.000\r\n<          58 0 016423a9 0.000 623.987 0.000 0.000 0.000 NA 0.000\r\n<          0 0 826703c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 826703e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670000 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670020 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n[\r\n";
-    uint8_t aucLog2[] = "#TRACKSTATA,COM1,0,52.5,FINESTEERING,2211,417770.000,02000000,457c,32768;SOL_COMPUTED,SINGLE,5.0,149,5,0,1810bc04,23701425.492,3789.992,46.788,2078.974,1.085,GOOD,0.244,5,0,11305c0b,23701430.037,2953.246,45.620,2072.914,0.000,OBSL2,0.000,29,0,0810bc24,23082310.768,2981.262,47.273,3828.954,-0.032,GOOD,0.247,29,0,01305c2b,23082313.700,2323.065,44.880,3823.754,0.000,OBSL2,0.000,19,0,0810bc44,24714583.651,-3486.828,44.074,21948.975,0.266,GOOD,0.242,19,0,01305c4b,24714585.894,-2717.014,41.115,21943.754,0.000,OBSL2,0.000,6,0,1810bc64,22530869.360,-3009.560,46.137,15678.695,-0.700,GOOD,0.248,6,0,11305c6b,22530873.571,-2345.113,45.456,15671.915,0.000,OBSL2,0.000,31,0,1810bc84,24133460.335,940.801,45.484,2898.935,-0.039,GOOD,0.245,31,0,11305c8b,24133463.193,733.093,45.643,2893.415,0.000,OBSL2,0.000,2,0,1810bca4,20963526.269,-712.720,52.205,11538.955,-0.451,GOOD,0.249,2,0,11305cab,20963524.462,-555.367,51.430,11533.754,0.000,OBSL2,0.000,20,0,1810bcc4,21742080.142,2309.293,50.589,5698.986,-0.339,GOOD,0.248,20,0,11305ccb,21742080.656,1799.452,46.530,5692.415,0.000,OBSL2,0.000,25,0,0810bce4,20665522.673,870.692,50.806,8086.716,-1.284,GOOD,0.248,25,0,01305ceb,20665526.038,678.462,48.855,8080.517,0.000,OBSL2,0.000,11,0,1810bd04,20362089.745,-601.177,51.571,11278.894,1.094,GOOD,0.249,11,0,11305d0b,20362090.656,-468.450,51.328,11272.415,0.000,OBSL2,0.000,0,0,0000a120,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04120,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0000a140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04140,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a160,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04160,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a180,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04180,0.000,-0.005,0.000,0.000,0.000,NA,0.000,0,0,0000a1a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041a0,0.000,-0.009,0.000,0.000,0.000,NA,0.000,0,0,0000a1c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041c0,0.000,-0.008,0.000,0.000,0.000,NA,0.000,0,0,0000a1e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041e0,0.000,-0.007,0.000,0.000,0.000,NA,0.000,194,0,1815be04,43595011.956,105.359,40.180,2967.754,1.259,GOOD,0.083,194,0,02359e0b,43595018.364,82.101,45.378,2964.394,0.000,OBSL2,0.000,0,0,0005a220,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258220,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0005a240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,0005a260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00022280,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,59,4,08119f04,19784649.048,-1697.276,40.617,11270.271,-0.406,GOOD,0.013,59,4,00b13f0b,19784654.114,-1320.105,37.078,11267.843,0.000,OBSL2,0.000,60,10,18019f24,20676119.555,2426.357,47.661,5537.208,0.000,NOIONOCORR,0.000,60,10,00a12329,0.000,1887.167,0.000,0.000,0.000,NA,0.000,58,11,08119f44,23007031.853,-3585.721,42.540,17527.469,-1.027,GOOD,0.024,58,11,00b13f4b,23007037.627,-2788.897,43.873,17525.518,0.000,OBSL2,0.000,43,3,08019f64,22109153.041,653.979,34.488,2875.611,0.000,NOIONOCORR,0.000,43,3,00a1236a,0.000,508.650,0.000,0.000,0.000,NA,0.000,49,6,08119f84,21145952.567,-3665.791,49.608,13987.188,0.206,GOOD,0.033,49,6,10b13f8b,21145960.005,-2851.174,46.300,13984.918,0.000,OBSL2,0.000,51,0,18119fa4,22949361.716,3724.046,48.048,1598.788,5.125,GOOD,0.031,51,0,00b13fab,22949370.526,2896.484,45.398,1596.718,0.000,OBSL2,0.000,50,5,18119fc4,19987988.748,-30.141,38.296,6750.071,0.488,GOOD,0.020,50,5,10b13fcb,19987994.167,-23.443,43.197,6747.661,0.000,OBSL2,0.000,42,8,18119fe4,24110164.746,-2951.318,46.765,7697.488,-2.593,GOOD,0.024,42,8,10b13feb,24110172.476,-2295.476,41.549,7695.458,0.000,OBSL2,0.000,0,0,00018000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12000,0.000,-0.015,0.000,0.000,0.000,NA,0.000,44,12,18119c24,23028956.405,3594.785,45.326,1587.448,-2.517,GOOD,0.033,44,12,10b13c2b,23028963.538,2795.949,40.845,1585.059,0.000,OBSL2,0.000,0,0,00018040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00018060,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12060,0.000,0.001,0.000,0.000,0.000,NA,0.000,0,0,00018080,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12080,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,000180a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a120a0,0.000,-0.003,0.000,0.000,0.000,NA,0.000,16,0,08149cc4,40527641.107,-891.176,42.389,12619.062,0.015,GOOD,0.165,16,0,00349cc4,40527646.740,-688.872,40.549,12618.900,0.000,OBSB2,0.000,16,0,016420c9,0.000,-689.114,0.000,0.000,0.000,NA,0.000,46,0,08149ce4,26203507.728,2528.383,40.344,998.850,0.000,NOIONOCORR,0.000,46,0,002480e9,0.000,1955.106,0.000,0.000,0.000,NA,0.000,46,0,51743ce4,26203516.234,1954.975,45.261,998.249,0.000,OBSB2,0.000,51,0,08048101,0.000,834.000,0.000,0.000,0.000,NA,0.000,51,0,08048101,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,01642100,0.000,0.000,0.000,0.000,0.000,NA,0.000,9,0,08149d24,41114161.025,-63.950,39.061,3429.762,0.063,GOOD,0.164,9,0,00349d24,41114162.707,-49.152,40.579,6268.900,0.000,OBSB2,0.000,9,0,01642129,0.000,-49.450,0.000,0.000,0.000,NA,0.000,18,0,08048142,0.000,2191.000,0.000,0.000,0.000,NA,0.000,18,0,08048141,0.000,-3000.000,0.000,0.000,0.000,NA,0.000,0,0,01642140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00048160,0.000,0.000,0.000,0.000,0.000,NA,0.000,38,0,08048162,0.000,-4864.000,0.000,0.000,0.000,NA,0.000,0,0,01642160,0.000,0.000,0.000,0.000,0.000,NA,0.000,43,0,08149d84,21976230.668,-767.926,53.000,14708.749,0.000,NOIONOCORR,0.000,43,0,00248189,0.000,-593.809,0.000,0.000,0.000,NA,0.000,43,0,41743d84,21976231.759,-593.806,51.238,13013.732,0.000,OBSB2,0.000,34,0,18149da4,24778973.970,-2726.753,45.887,20888.650,0.000,NOIONOCORR,0.000,34,0,002481a9,0.000,-2108.499,0.000,0.000,0.000,NA,0.000,34,0,51743da4,24778976.771,-2108.527,42.384,20888.250,0.000,OBSB2,0.000,0,0,000481c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,10,0,080481c1,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,016421c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,834.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,016421e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,37,0,18149e04,23644809.748,-209.827,51.046,8888.749,0.000,NOIONOCORR,0.000,37,0,00248209,0.000,-162.252,0.000,0.000,0.000,NA,0.000,37,0,51743e04,23644814.609,-162.173,47.800,8888.589,0.000,OBSB2,0.000,21,0,08149e24,24936225.322,-66.255,47.182,6239.049,0.000,NOIONOCORR,0.000,21,0,00248229,0.000,-51.232,0.000,0.000,0.000,NA,0.000,21,0,41743e24,24936224.946,-51.236,44.955,6237.648,0.000,OBSB2,0.000,55,0,08048241,0.000,11000.000,0.000,0.000,0.000,NA,0.000,55,0,08048241,0.000,-5000.000,0.000,0.000,0.000,NA,0.000,0,0,01642240,0.000,0.000,0.000,0.000,0.000,NA,0.000,23,0,08149e64,24335820.858,-2828.899,49.305,16609.148,0.000,NOIONOCORR,0.000,23,0,00248269,0.000,-2187.484,0.000,0.000,0.000,NA,0.000,23,0,41743e64,24335817.841,-2187.432,47.603,16608.648,0.000,OBSB2,0.000,6,0,08149e84,40542914.308,-698.666,37.528,8544.843,-0.444,GOOD,0.164,6,0,10349e84,40542914.850,-540.299,43.901,10378.661,0.000,OBSB2,0.000,6,0,01642289,0.000,-540.253,0.000,0.000,0.000,NA,0.000,27,0,080482a1,0.000,0.000,0.000,0.000,0.000,NA,0.000,27,0,080482a2,0.000,-6363.000,0.000,0.000,0.000,NA,0.000,0,0,016422a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,28,0,08149ec4,23032309.590,2093.708,50.562,6769.050,0.000,NOIONOCORR,0.000,28,0,002482c9,0.000,1618.988,0.000,0.000,0.000,NA,0.000,28,0,41743ec4,23032311.068,1619.068,48.490,5230.733,0.000,OBSB2,0.000,11,0,18149ee4,22903570.657,-2050.778,48.744,18098.982,1.808,GOOD,0.166,11,0,10349ee4,22903569.907,-1585.855,52.205,18098.830,0.000,OBSB2,0.000,11,0,016422e9,0.000,-1585.792,0.000,0.000,0.000,NA,0.000,48,0,08048302,0.000,1990.000,0.000,0.000,0.000,NA,0.000,48,0,08048301,0.000,-2000.000,0.000,0.000,0.000,NA,0.000,0,0,01642300,0.000,0.000,0.000,0.000,0.000,NA,0.000,39,0,18149f24,40712703.926,-1342.518,42.649,15938.900,0.000,NOIONOCORR,0.000,39,0,00248329,0.000,-1038.120,0.000,0.000,0.000,NA,0.000,39,0,41743f24,40712706.354,-1038.160,42.958,13271.623,0.000,OBSB2,0.000,26,0,08048341,0.000,9000.000,0.000,0.000,0.000,NA,0.000,26,0,08048341,0.000,-7000.000,0.000,0.000,0.000,NA,0.000,0,0,01642340,0.000,0.000,0.000,0.000,0.000,NA,0.000,42,0,08149f64,25060321.026,2422.533,46.916,3378.669,0.000,NOIONOCORR,0.000,42,0,00248369,0.000,1873.256,0.000,0.000,0.000,NA,0.000,42,0,51743f64,25060334.513,1873.301,46.947,3378.249,0.000,OBSB2,0.000,14,0,08149f84,25485562.721,3126.919,44.053,1548.970,-1.473,GOOD,0.163,14,0,00349f84,25485565.097,2418.014,47.552,1548.810,0.000,OBSB2,0.000,14,0,01642389,0.000,2417.932,0.000,0.000,0.000,NA,0.000,58,0,08049fa4,29895620.607,806.953,51.603,11229.342,0.000,BADHEALTH,0.000,58,0,002483a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,58,0,016423a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,0,0,826703c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,826703e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670020,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670040,0.000,0.000,0.000,0.000,0.000,NA,0.000*506ac68d";
+    uint8_t aucLog1[] = "<TRACKSTAT COM1 0 52.5 FINESTEERING 2211 417770.000 02000000 457c 32768\r\n<     SOL_COMPUTED SINGLE 5.0 149\r\n<          5 0 1810bc04 23701425.492 3789.992 46.788 2078.974 1.085 GOOD 0.244\r\n<          5 0 11305c0b 23701430.037 2953.246 45.620 2072.914 0.000 OBSL2 0.000\r\n<          29 0 0810bc24 23082310.768 2981.262 47.273 3828.954 -0.032 GOOD 0.247\r\n<          29 0 01305c2b 23082313.700 2323.065 44.880 3823.754 0.000 OBSL2 0.000\r\n<          19 0 0810bc44 24714583.651 -3486.828 44.074 21948.975 0.266 GOOD 0.242\r\n<          19 0 01305c4b 24714585.894 -2717.014 41.115 21943.754 0.000 OBSL2 0.000\r\n<          6 0 1810bc64 22530869.360 -3009.560 46.137 15678.695 -0.700 GOOD 0.248\r\n<          6 0 11305c6b 22530873.571 -2345.113 45.456 15671.915 0.000 OBSL2 0.000\r\n<          31 0 1810bc84 24133460.335 940.801 45.484 2898.935 -0.039 GOOD 0.245\r\n<          31 0 11305c8b 24133463.193 733.093 45.643 2893.415 0.000 OBSL2 0.000\r\n<          2 0 1810bca4 20963526.269 -712.720 52.205 11538.955 -0.451 GOOD 0.249\r\n<          2 0 11305cab 20963524.462 -555.367 51.430 11533.754 0.000 OBSL2 0.000\r\n<          20 0 1810bcc4 21742080.142 2309.293 50.589 5698.986 -0.339 GOOD 0.248\r\n<          20 0 11305ccb 21742080.656 1799.452 46.530 5692.415 0.000 OBSL2 0.000\r\n<          25 0 0810bce4 20665522.673 870.692 50.806 8086.716 -1.284 GOOD 0.248\r\n<          25 0 01305ceb 20665526.038 678.462 48.855 8080.517 0.000 OBSL2 0.000\r\n<          11 0 1810bd04 20362089.745 -601.177 51.571 11278.894 1.094 GOOD 0.249\r\n<          11 0 11305d0b 20362090.656 -468.450 51.328 11272.415 0.000 OBSL2 0.000\r\n<          0 0 0000a120 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04120 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a140 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04140 0.000 -0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04160 0.000 -0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a180 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a04180 0.000 -0.005 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041a0 0.000 -0.009 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041c0 0.000 -0.008 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0000a1e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a041e0 0.000 -0.007 0.000 0.000 0.000 NA 0.000\r\n<          194 0 1815be04 43595011.956 105.359 40.180 2967.754 1.259 GOOD 0.083\r\n<          194 0 02359e0b 43595018.364 82.101 45.378 2964.394 0.000 OBSL2 0.000\r\n<          0 0 0005a220 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258220 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0005a240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 0005a260 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 02258260 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00022280 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000222e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          59 4 08119f04 19784649.048 -1697.276 40.617 11270.271 -0.406 GOOD 0.013\r\n<          59 4 00b13f0b 19784654.114 -1320.105 37.078 11267.843 0.000 OBSL2 0.000\r\n<          60 10 18019f24 20676119.555 2426.357 47.661 5537.208 0.000 NOIONOCORR 0.000\r\n<          60 10 00a12329 0.000 1887.167 0.000 0.000 0.000 NA 0.000\r\n<          58 11 08119f44 23007031.853 -3585.721 42.540 17527.469 -1.027 GOOD 0.024\r\n<          58 11 00b13f4b 23007037.627 -2788.897 43.873 17525.518 0.000 OBSL2 0.000\r\n<          43 3 08019f64 22109153.041 653.979 34.488 2875.611 0.000 NOIONOCORR 0.000\r\n<          43 3 00a1236a 0.000 508.650 0.000 0.000 0.000 NA 0.000\r\n<          49 6 08119f84 21145952.567 -3665.791 49.608 13987.188 0.206 GOOD 0.033\r\n<          49 6 10b13f8b 21145960.005 -2851.174 46.300 13984.918 0.000 OBSL2 0.000\r\n<          51 0 18119fa4 22949361.716 3724.046 48.048 1598.788 5.125 GOOD 0.031\r\n<          51 0 00b13fab 22949370.526 2896.484 45.398 1596.718 0.000 OBSL2 0.000\r\n<          50 5 18119fc4 19987988.748 -30.141 38.296 6750.071 0.488 GOOD 0.020\r\n<          50 5 10b13fcb 19987994.167 -23.443 43.197 6747.661 0.000 OBSL2 0.000\r\n<          42 8 18119fe4 24110164.746 -2951.318 46.765 7697.488 -2.593 GOOD 0.024\r\n<          42 8 10b13feb 24110172.476 -2295.476 41.549 7695.458 0.000 OBSL2 0.000\r\n<          0 0 00018000 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12000 0.000 -0.015 0.000 0.000 0.000 NA 0.000\r\n<          44 12 18119c24 23028956.405 3594.785 45.326 1587.448 -2.517 GOOD 0.033\r\n<          44 12 10b13c2b 23028963.538 2795.949 40.845 1585.059 0.000 OBSL2 0.000\r\n<          0 0 00018040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00018060 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12060 0.000 0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00018080 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a12080 0.000 -0.001 0.000 0.000 0.000 NA 0.000\r\n<          0 0 000180a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00a120a0 0.000 -0.003 0.000 0.000 0.000 NA 0.000\r\n<          16 0 08149cc4 40527641.107 -891.176 42.389 12619.062 0.015 GOOD 0.165\r\n<          16 0 00349cc4 40527646.740 -688.872 40.549 12618.900 0.000 OBSB2 0.000\r\n<          16 0 016420c9 0.000 -689.114 0.000 0.000 0.000 NA 0.000\r\n<          46 0 08149ce4 26203507.728 2528.383 40.344 998.850 0.000 NOIONOCORR 0.000\r\n<          46 0 002480e9 0.000 1955.106 0.000 0.000 0.000 NA 0.000\r\n<          46 0 51743ce4 26203516.234 1954.975 45.261 998.249 0.000 OBSB2 0.000\r\n<          51 0 08048101 0.000 834.000 0.000 0.000 0.000 NA 0.000\r\n<          51 0 08048101 0.000 -4166.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642100 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          9 0 08149d24 41114161.025 -63.950 39.061 3429.762 0.063 GOOD 0.164\r\n<          9 0 00349d24 41114162.707 -49.152 40.579 6268.900 0.000 OBSB2 0.000\r\n<          9 0 01642129 0.000 -49.450 0.000 0.000 0.000 NA 0.000\r\n<          18 0 08048142 0.000 2191.000 0.000 0.000 0.000 NA 0.000\r\n<          18 0 08048141 0.000 -3000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642140 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 00048160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          38 0 08048162 0.000 -4864.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642160 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          43 0 08149d84 21976230.668 -767.926 53.000 14708.749 0.000 NOIONOCORR 0.000\r\n<          43 0 00248189 0.000 -593.809 0.000 0.000 0.000 NA 0.000\r\n<          43 0 41743d84 21976231.759 -593.806 51.238 13013.732 0.000 OBSB2 0.000\r\n<          34 0 18149da4 24778973.970 -2726.753 45.887 20888.650 0.000 NOIONOCORR 0.000\r\n<          34 0 002481a9 0.000 -2108.499 0.000 0.000 0.000 NA 0.000\r\n<          34 0 51743da4 24778976.771 -2108.527 42.384 20888.250 0.000 OBSB2 0.000\r\n<          0 0 000481c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          10 0 080481c1 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016421c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          1 0 088481e1 0.000 834.000 0.000 0.000 0.000 NA 0.000\r\n<          1 0 088481e1 0.000 -4166.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016421e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          37 0 18149e04 23644809.748 -209.827 51.046 8888.749 0.000 NOIONOCORR 0.000\r\n<          37 0 00248209 0.000 -162.252 0.000 0.000 0.000 NA 0.000\r\n<          37 0 51743e04 23644814.609 -162.173 47.800 8888.589 0.000 OBSB2 0.000\r\n<          21 0 08149e24 24936225.322 -66.255 47.182 6239.049 0.000 NOIONOCORR 0.000\r\n<          21 0 00248229 0.000 -51.232 0.000 0.000 0.000 NA 0.000\r\n<          21 0 41743e24 24936224.946 -51.236 44.955 6237.648 0.000 OBSB2 0.000\r\n<          55 0 08048241 0.000 11000.000 0.000 0.000 0.000 NA 0.000\r\n<          55 0 08048241 0.000 -5000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642240 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          23 0 08149e64 24335820.858 -2828.899 49.305 16609.148 0.000 NOIONOCORR 0.000\r\n<          23 0 00248269 0.000 -2187.484 0.000 0.000 0.000 NA 0.000\r\n<          23 0 41743e64 24335817.841 -2187.432 47.603 16608.648 0.000 OBSB2 0.000\r\n<          6 0 08149e84 40542914.308 -698.666 37.528 8544.843 -0.444 GOOD 0.164\r\n<          6 0 10349e84 40542914.850 -540.299 43.901 10378.661 0.000 OBSB2 0.000\r\n<          6 0 01642289 0.000 -540.253 0.000 0.000 0.000 NA 0.000\r\n<          27 0 080482a1 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          27 0 080482a2 0.000 -6363.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 016422a0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          28 0 08149ec4 23032309.590 2093.708 50.562 6769.050 0.000 NOIONOCORR 0.000\r\n<          28 0 002482c9 0.000 1618.988 0.000 0.000 0.000 NA 0.000\r\n<          28 0 41743ec4 23032311.068 1619.068 48.490 5230.733 0.000 OBSB2 0.000\r\n<          11 0 18149ee4 22903570.657 -2050.778 48.744 18098.982 1.808 GOOD 0.166\r\n<          11 0 10349ee4 22903569.907 -1585.855 52.205 18098.830 0.000 OBSB2 0.000\r\n<          11 0 016422e9 0.000 -1585.792 0.000 0.000 0.000 NA 0.000\r\n<          48 0 08048302 0.000 1990.000 0.000 0.000 0.000 NA 0.000\r\n<          48 0 08048301 0.000 -2000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642300 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          39 0 18149f24 40712703.926 -1342.518 42.649 15938.900 0.000 NOIONOCORR 0.000\r\n<          39 0 00248329 0.000 -1038.120 0.000 0.000 0.000 NA 0.000\r\n<          39 0 41743f24 40712706.354 -1038.160 42.958 13271.623 0.000 OBSB2 0.000\r\n<          26 0 08048341 0.000 9000.000 0.000 0.000 0.000 NA 0.000\r\n<          26 0 08048341 0.000 -7000.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 01642340 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          42 0 08149f64 25060321.026 2422.533 46.916 3378.669 0.000 NOIONOCORR 0.000\r\n<          42 0 00248369 0.000 1873.256 0.000 0.000 0.000 NA 0.000\r\n<          42 0 51743f64 25060334.513 1873.301 46.947 3378.249 0.000 OBSB2 0.000\r\n<          14 0 08149f84 25485562.721 3126.919 44.053 1548.970 -1.473 GOOD 0.163\r\n<          14 0 00349f84 25485565.097 2418.014 47.552 1548.810 0.000 OBSB2 0.000\r\n<          14 0 01642389 0.000 2417.932 0.000 0.000 0.000 NA 0.000\r\n<          58 0 08049fa4 29895620.607 806.953 51.603 11229.342 0.000 BADHEALTH 0.000\r\n<          58 0 002483a9 0.000 623.987 0.000 0.000 0.000 NA 0.000\r\n<          58 0 016423a9 0.000 623.987 0.000 0.000 0.000 NA 0.000\r\n<          0 0 826703c0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 826703e0 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670000 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670020 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n<          0 0 82670040 0.000 0.000 0.000 0.000 0.000 NA 0.000\r\n";
+    uint8_t aucLog2[] = "#TRACKSTATA,COM1,0,52.5,FINESTEERING,2211,417770.000,02000000,457c,32768;SOL_COMPUTED,SINGLE,5.0,149,5,0,1810bc04,23701425.492,3789.992,46.788,2078.974,1.085,GOOD,0.244,5,0,11305c0b,23701430.037,2953.246,45.620,2072.914,0.000,OBSL2,0.000,29,0,0810bc24,23082310.768,2981.262,47.273,3828.954,-0.032,GOOD,0.247,29,0,01305c2b,23082313.700,2323.065,44.880,3823.754,0.000,OBSL2,0.000,19,0,0810bc44,24714583.651,-3486.828,44.074,21948.975,0.266,GOOD,0.242,19,0,01305c4b,24714585.894,-2717.014,41.115,21943.754,0.000,OBSL2,0.000,6,0,1810bc64,22530869.360,-3009.560,46.137,15678.695,-0.700,GOOD,0.248,6,0,11305c6b,22530873.571,-2345.113,45.456,15671.915,0.000,OBSL2,0.000,31,0,1810bc84,24133460.335,940.801,45.484,2898.935,-0.039,GOOD,0.245,31,0,11305c8b,24133463.193,733.093,45.643,2893.415,0.000,OBSL2,0.000,2,0,1810bca4,20963526.269,-712.720,52.205,11538.955,-0.451,GOOD,0.249,2,0,11305cab,20963524.462,-555.367,51.430,11533.754,0.000,OBSL2,0.000,20,0,1810bcc4,21742080.142,2309.293,50.589,5698.986,-0.339,GOOD,0.248,20,0,11305ccb,21742080.656,1799.452,46.530,5692.415,0.000,OBSL2,0.000,25,0,0810bce4,20665522.673,870.692,50.806,8086.716,-1.284,GOOD,0.248,25,0,01305ceb,20665526.038,678.462,48.855,8080.517,0.000,OBSL2,0.000,11,0,1810bd04,20362089.745,-601.177,51.571,11278.894,1.094,GOOD,0.249,11,0,11305d0b,20362090.656,-468.450,51.328,11272.415,0.000,OBSL2,0.000,0,0,0000a120,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04120,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0000a140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04140,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a160,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04160,0.000,-0.000,0.000,0.000,0.000,NA,0.000,0,0,0000a180,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a04180,0.000,-0.005,0.000,0.000,0.000,NA,0.000,0,0,0000a1a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041a0,0.000,-0.009,0.000,0.000,0.000,NA,0.000,0,0,0000a1c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041c0,0.000,-0.008,0.000,0.000,0.000,NA,0.000,0,0,0000a1e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a041e0,0.000,-0.007,0.000,0.000,0.000,NA,0.000,194,0,1815be04,43595011.956,105.359,40.180,2967.754,1.259,GOOD,0.083,194,0,02359e0b,43595018.364,82.101,45.378,2964.394,0.000,OBSL2,0.000,0,0,0005a220,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258220,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,0005a240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258240,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,0005a260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,02258260,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00022280,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,000222e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,59,4,08119f04,19784649.048,-1697.276,40.617,11270.271,-0.406,GOOD,0.013,59,4,00b13f0b,19784654.114,-1320.105,37.078,11267.843,0.000,OBSL2,0.000,60,10,18019f24,20676119.555,2426.357,47.661,5537.208,0.000,NOIONOCORR,0.000,60,10,00a12329,0.000,1887.167,0.000,0.000,0.000,NA,0.000,58,11,08119f44,23007031.853,-3585.721,42.540,17527.469,-1.027,GOOD,0.024,58,11,00b13f4b,23007037.627,-2788.897,43.873,17525.518,0.000,OBSL2,0.000,43,3,08019f64,22109153.041,653.979,34.488,2875.611,0.000,NOIONOCORR,0.000,43,3,00a1236a,0.000,508.650,0.000,0.000,0.000,NA,0.000,49,6,08119f84,21145952.567,-3665.791,49.608,13987.188,0.206,GOOD,0.033,49,6,10b13f8b,21145960.005,-2851.174,46.300,13984.918,0.000,OBSL2,0.000,51,0,18119fa4,22949361.716,3724.046,48.048,1598.788,5.125,GOOD,0.031,51,0,00b13fab,22949370.526,2896.484,45.398,1596.718,0.000,OBSL2,0.000,50,5,18119fc4,19987988.748,-30.141,38.296,6750.071,0.488,GOOD,0.020,50,5,10b13fcb,19987994.167,-23.443,43.197,6747.661,0.000,OBSL2,0.000,42,8,18119fe4,24110164.746,-2951.318,46.765,7697.488,-2.593,GOOD,0.024,42,8,10b13feb,24110172.476,-2295.476,41.549,7695.458,0.000,OBSL2,0.000,0,0,00018000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12000,0.000,-0.015,0.000,0.000,0.000,NA,0.000,44,12,18119c24,23028956.405,3594.785,45.326,1587.448,-2.517,GOOD,0.033,44,12,10b13c2b,23028963.538,2795.949,40.845,1585.059,0.000,OBSL2,0.000,0,0,00018040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12040,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00018060,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12060,0.000,0.001,0.000,0.000,0.000,NA,0.000,0,0,00018080,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a12080,0.000,-0.001,0.000,0.000,0.000,NA,0.000,0,0,000180a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00a120a0,0.000,-0.003,0.000,0.000,0.000,NA,0.000,16,0,08149cc4,40527641.107,-891.176,42.389,12619.062,0.015,GOOD,0.165,16,0,00349cc4,40527646.740,-688.872,40.549,12618.900,0.000,OBSB2,0.000,16,0,016420c9,0.000,-689.114,0.000,0.000,0.000,NA,0.000,46,0,08149ce4,26203507.728,2528.383,40.344,998.850,0.000,NOIONOCORR,0.000,46,0,002480e9,0.000,1955.106,0.000,0.000,0.000,NA,0.000,46,0,51743ce4,26203516.234,1954.975,45.261,998.249,0.000,OBSB2,0.000,51,0,08048101,0.000,834.000,0.000,0.000,0.000,NA,0.000,51,0,08048101,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,01642100,0.000,0.000,0.000,0.000,0.000,NA,0.000,9,0,08149d24,41114161.025,-63.950,39.061,3429.762,0.063,GOOD,0.164,9,0,00349d24,41114162.707,-49.152,40.579,6268.900,0.000,OBSB2,0.000,9,0,01642129,0.000,-49.450,0.000,0.000,0.000,NA,0.000,18,0,08048142,0.000,2191.000,0.000,0.000,0.000,NA,0.000,18,0,08048141,0.000,-3000.000,0.000,0.000,0.000,NA,0.000,0,0,01642140,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,00048160,0.000,0.000,0.000,0.000,0.000,NA,0.000,38,0,08048162,0.000,-4864.000,0.000,0.000,0.000,NA,0.000,0,0,01642160,0.000,0.000,0.000,0.000,0.000,NA,0.000,43,0,08149d84,21976230.668,-767.926,53.000,14708.749,0.000,NOIONOCORR,0.000,43,0,00248189,0.000,-593.809,0.000,0.000,0.000,NA,0.000,43,0,41743d84,21976231.759,-593.806,51.238,13013.732,0.000,OBSB2,0.000,34,0,18149da4,24778973.970,-2726.753,45.887,20888.650,0.000,NOIONOCORR,0.000,34,0,002481a9,0.000,-2108.499,0.000,0.000,0.000,NA,0.000,34,0,51743da4,24778976.771,-2108.527,42.384,20888.250,0.000,OBSB2,0.000,0,0,000481c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,10,0,080481c1,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,016421c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,834.000,0.000,0.000,0.000,NA,0.000,1,0,088481e1,0.000,-4166.000,0.000,0.000,0.000,NA,0.000,0,0,016421e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,37,0,18149e04,23644809.748,-209.827,51.046,8888.749,0.000,NOIONOCORR,0.000,37,0,00248209,0.000,-162.252,0.000,0.000,0.000,NA,0.000,37,0,51743e04,23644814.609,-162.173,47.800,8888.589,0.000,OBSB2,0.000,21,0,08149e24,24936225.322,-66.255,47.182,6239.049,0.000,NOIONOCORR,0.000,21,0,00248229,0.000,-51.232,0.000,0.000,0.000,NA,0.000,21,0,41743e24,24936224.946,-51.236,44.955,6237.648,0.000,OBSB2,0.000,55,0,08048241,0.000,11000.000,0.000,0.000,0.000,NA,0.000,55,0,08048241,0.000,-5000.000,0.000,0.000,0.000,NA,0.000,0,0,01642240,0.000,0.000,0.000,0.000,0.000,NA,0.000,23,0,08149e64,24335820.858,-2828.899,49.305,16609.148,0.000,NOIONOCORR,0.000,23,0,00248269,0.000,-2187.484,0.000,0.000,0.000,NA,0.000,23,0,41743e64,24335817.841,-2187.432,47.603,16608.648,0.000,OBSB2,0.000,6,0,08149e84,40542914.308,-698.666,37.528,8544.843,-0.444,GOOD,0.164,6,0,10349e84,40542914.850,-540.299,43.901,10378.661,0.000,OBSB2,0.000,6,0,01642289,0.000,-540.253,0.000,0.000,0.000,NA,0.000,27,0,080482a1,0.000,0.000,0.000,0.000,0.000,NA,0.000,27,0,080482a2,0.000,-6363.000,0.000,0.000,0.000,NA,0.000,0,0,016422a0,0.000,0.000,0.000,0.000,0.000,NA,0.000,28,0,08149ec4,23032309.590,2093.708,50.562,6769.050,0.000,NOIONOCORR,0.000,28,0,002482c9,0.000,1618.988,0.000,0.000,0.000,NA,0.000,28,0,41743ec4,23032311.068,1619.068,48.490,5230.733,0.000,OBSB2,0.000,11,0,18149ee4,22903570.657,-2050.778,48.744,18098.982,1.808,GOOD,0.166,11,0,10349ee4,22903569.907,-1585.855,52.205,18098.830,0.000,OBSB2,0.000,11,0,016422e9,0.000,-1585.792,0.000,0.000,0.000,NA,0.000,48,0,08048302,0.000,1990.000,0.000,0.000,0.000,NA,0.000,48,0,08048301,0.000,-2000.000,0.000,0.000,0.000,NA,0.000,0,0,01642300,0.000,0.000,0.000,0.000,0.000,NA,0.000,39,0,18149f24,40712703.926,-1342.518,42.649,15938.900,0.000,NOIONOCORR,0.000,39,0,00248329,0.000,-1038.120,0.000,0.000,0.000,NA,0.000,39,0,41743f24,40712706.354,-1038.160,42.958,13271.623,0.000,OBSB2,0.000,26,0,08048341,0.000,9000.000,0.000,0.000,0.000,NA,0.000,26,0,08048341,0.000,-7000.000,0.000,0.000,0.000,NA,0.000,0,0,01642340,0.000,0.000,0.000,0.000,0.000,NA,0.000,42,0,08149f64,25060321.026,2422.533,46.916,3378.669,0.000,NOIONOCORR,0.000,42,0,00248369,0.000,1873.256,0.000,0.000,0.000,NA,0.000,42,0,51743f64,25060334.513,1873.301,46.947,3378.249,0.000,OBSB2,0.000,14,0,08149f84,25485562.721,3126.919,44.053,1548.970,-1.473,GOOD,0.163,14,0,00349f84,25485565.097,2418.014,47.552,1548.810,0.000,OBSB2,0.000,14,0,01642389,0.000,2417.932,0.000,0.000,0.000,NA,0.000,58,0,08049fa4,29895620.607,806.953,51.603,11229.342,0.000,BADHEALTH,0.000,58,0,002483a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,58,0,016423a9,0.000,623.987,0.000,0.000,0.000,NA,0.000,0,0,826703c0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,826703e0,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670000,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670020,0.000,0.000,0.000,0.000,0.000,NA,0.000,0,0,82670040,0.000,0.000,0.000,0.000,0.000,NA,0.000*506ac68d\r\n";
     ConversionFlatBinaryHelper<TRACKSTAT>(aucLog1, aucLog2);
 }
 
@@ -4647,6 +5366,7 @@ TEST_F(ParserTest, PARSER_NO_BUFFER_OVERREAD_WITH_INCOMPLETE_ABBREV_ASCII_LOG)
     ASSERT_EQ(parser.Write(reinterpret_cast<const unsigned char*>(badLog.data()), badLog.size()), badLog.size());
     EXPECT_EQ(parser.ReadIntermediate(messageData, header, message, metadata, true), STATUS::UNKNOWN);
 }
+
 
 // -------------------------------------------------------------------------------------------------------
 // Novatel Types Unit Tests

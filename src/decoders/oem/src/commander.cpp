@@ -30,6 +30,14 @@ using namespace novatel::edie;
 using namespace novatel::edie::oem;
 
 // -------------------------------------------------------------------------------------------------------
+// The decoder only accepts a complete frame, which ends in exactly one CRLF with no trailing spaces
+static std::string TerminateCommandParams(std::string strParams_)
+{
+    strParams_.erase(strParams_.find_last_not_of(" \r\n") + 1);
+    return strParams_ + std::string(OEM4_FRAME_END);
+}
+
+// -------------------------------------------------------------------------------------------------------
 Commander::Commander(MessageDatabase::Ptr pclMessageDb_) : clMyMessageDecoder(pclMessageDb_), clMyEncoder(pclMessageDb_)
 {
     pclMyLogger->debug("Commander initializing...");
@@ -65,7 +73,7 @@ STATUS Commander::Encode(const char* pcAbbrevAsciiCommand_, const uint32_t uiAbb
     const auto strAbbrevAsciiCommand = std::string(pcAbbrevAsciiCommand_, uiAbbrevAsciiCommandLength_);
     const size_t ullPos = strAbbrevAsciiCommand.find_first_of(' ');
     const std::string strCmdName = strAbbrevAsciiCommand.substr(0, ullPos);
-    const std::string strCmdParams = ullPos == std::string::npos ? "" : strAbbrevAsciiCommand.substr(ullPos + 1);
+    const std::string strCmdParams = TerminateCommandParams(ullPos == std::string::npos ? std::string() : strAbbrevAsciiCommand.substr(ullPos + 1));
 
     if (pclMyMsgDb == nullptr) { return STATUS::NO_DATABASE; }
 
@@ -117,7 +125,7 @@ STATUS Commander::Encode(const MessageDatabase& clJsonDb_, const MessageDecoder&
     const auto strAbbrevAsciiCommand = std::string(pcAbbrevAsciiCommand_, uiAbbrevAsciiCommandLength_);
     const size_t ullPos = strAbbrevAsciiCommand.find_first_of(' ');
     const std::string strCmdName = strAbbrevAsciiCommand.substr(0, ullPos);
-    const std::string strCmdParams = ullPos == std::string::npos ? "" : strAbbrevAsciiCommand.substr(ullPos + 1);
+    const std::string strCmdParams = TerminateCommandParams(ullPos == std::string::npos ? std::string() : strAbbrevAsciiCommand.substr(ullPos + 1));
 
     MessageDefinition::ConstPtr pclMessageDef = clJsonDb_.GetMsgDef(strCmdName);
     if (!pclMessageDef) { return STATUS::NO_DEFINITION; }
