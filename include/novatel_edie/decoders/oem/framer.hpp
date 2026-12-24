@@ -103,9 +103,12 @@ class Framer : public FramerBase
     //! \return An error code describing the result of framing.
     //!   SUCCESS: An OEM message frame was found.
     //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
-    //!   UNKNOWN: The bytes returned are unknown.
+    //!   UNKNOWN: The bytes returned can't be part of any frame, so they can be
+    //! discarded. stMetaData_.eFormat is UNKNOWN.
     //!   INCOMPLETE: The framer found what could be an OEM message, but there
-    //! are no more bytes in the internal buffer.
+    //! are no more bytes in the internal buffer. stMetaData_.eFormat is the
+    //! candidate frame's format, never UNKNOWN, even if only part of its sync
+    //! has been read.
     //!   BUFFER_EMPTY: There are no more bytes in the internal buffer.
     //!   BUFFER_FULL: pucFrameBuffer_ has no more room for added bytes, according
     //! to the size specified by uiFrameBufferSize_.

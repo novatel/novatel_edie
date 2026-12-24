@@ -101,6 +101,8 @@ Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, Me
             switch (ucDataByte)
             {
             case OEM4_BINARY_SYNC1:
+                // Report BINARY while the sync is incomplete, so UNKNOWN only means bytes that can be discarded
+                stMetaData_.eFormat = DECODE_FORMAT::BINARY;
                 CalculateCharacterCrc32(uiMyCalculatedCrc32, ucDataByte);
                 eMyFrameState = NovAtelFrameState::WAITING_FOR_BINARY_SYNC2;
                 break;
@@ -149,7 +151,7 @@ Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, Me
         case NovAtelFrameState::WAITING_FOR_BINARY_SYNC2:
             switch (ucDataByte)
             {
-            case OEM4_PROPRIETARY_BINARY_SYNC2: stMetaData_.eFormat = DECODE_FORMAT::BINARY; [[fallthrough]];
+            case OEM4_PROPRIETARY_BINARY_SYNC2: [[fallthrough]];
             case OEM4_BINARY_SYNC2:
                 CalculateCharacterCrc32(uiMyCalculatedCrc32, ucDataByte);
                 eMyFrameState = NovAtelFrameState::WAITING_FOR_BINARY_SYNC3;
@@ -166,12 +168,10 @@ Framer::GetFrame(unsigned char* pucFrameBuffer_, uint32_t uiFrameBufferSize_, Me
             {
             case OEM4_BINARY_SYNC3:
                 CalculateCharacterCrc32(uiMyCalculatedCrc32, ucDataByte);
-                if (stMetaData_.eFormat != DECODE_FORMAT::BINARY) { stMetaData_.eFormat = DECODE_FORMAT::BINARY; }
                 eMyFrameState = NovAtelFrameState::WAITING_FOR_BINARY_HEADER;
                 break;
             case OEM4_SHORT_BINARY_SYNC3:
                 CalculateCharacterCrc32(uiMyCalculatedCrc32, ucDataByte);
-                stMetaData_.eFormat = DECODE_FORMAT::BINARY;
                 eMyFrameState = NovAtelFrameState::WAITING_FOR_SHORT_BINARY_HEADER;
                 break;
             default:

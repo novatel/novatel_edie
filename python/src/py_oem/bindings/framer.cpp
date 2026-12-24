@@ -73,7 +73,8 @@ void py_oem::init_novatel_framer(nb::module_& m)
                 buffer_size: The maximum number of bytes to use for a framed message.
 
             Returns:
-                The framed data and metadata.
+                The framed data and metadata. metadata.format is UNKNOWN only for
+                unknown bytes, which can't be part of any frame.
 
             Raises:
                 BufferEmptyException: There are no more bytes in the internal buffer.
@@ -104,6 +105,11 @@ void py_oem::init_novatel_framer(nb::module_& m)
                 False for unknown bytes and for a frame that may be incomplete, such
                 as an abbreviated ASCII message at the end of the buffer, whose end
                 isn't known until more data arrives.
+
+                metadata.format is UNKNOWN only for unknown bytes, which can't be part
+                of any frame and can be discarded with flush(metadata.length). A
+                possibly incomplete frame always has its format, even if only part of
+                its sync has arrived.
 
             Raises:
                 BufferEmptyException: There are no more bytes in the internal buffer.
@@ -146,16 +152,21 @@ void py_oem::init_novatel_framer(nb::module_& m)
             )doc")
         .def(
             "flush",
-            [](oem::PyFramer& framer) {
-                char buffer[MESSAGE_SIZE_MAX];
-                uint32_t buf_size = MESSAGE_SIZE_MAX;
-                uint32_t flushed = framer.Flush(reinterpret_cast<unsigned char*>(buffer), buf_size);
-                return nb::bytes(buffer, flushed);
+            [](oem::PyFramer& framer, uint32_t length) {
+                std::vector<char> buffer(length);
+                const uint32_t flushed = framer.Flush(reinterpret_cast<unsigned char*>(buffer.data()), length);
+                // Flush only copies the bytes out when unknown bytes are reported
+                return nb::bytes(buffer.data(), framer.GetReportUnknownBytes() ? flushed : 0);
             },
+            "length"_a = MESSAGE_SIZE_MAX, nb::sig("def flush(length = MAX_MESSAGE_LENGTH) -> bytes"),
             R"doc(
-            Flushes all bytes from the internal Framer.
+            Removes bytes from the start of the Framer's internal buffer.
+
+            Args:
+                length: The maximum number of bytes to remove. Pass the length from
+                    the metadata returned by peek() to consume the peeked bytes.
 
             Returns:
-                The flushed bytes.
+                The removed bytes, or empty bytes if report_unknown_bytes is False.
             )doc");
 }

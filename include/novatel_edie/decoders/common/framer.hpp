@@ -55,6 +55,7 @@ class FramerBase
             INVALID     // The buffer size exceeded the max message length before finding a complete frame
         };
         Status eStatus{Status::INVALID};
+        // Must not be UNKNOWN if eStatus is INCOMPLETE: UNKNOWN is reserved for bytes that can be discarded
         DECODE_FORMAT eFormat{DECODE_FORMAT::UNKNOWN};
 
         // If eStatus is COMPLETE, RESPONSE, or INVALID, then uiIndex stores the index following the last byte
@@ -133,9 +134,12 @@ class FramerBase
     //! \return An error code describing the result of framing.
     //!   SUCCESS: A message frame was found.
     //!   NULL_PROVIDED: pucFrameBuffer_ is a null pointer or uiFrameBufferSize_ is 0.
-    //!   UNKNOWN: The bytes returned are unknown.
+    //!   UNKNOWN: The bytes returned can't be part of any frame, so they can be
+    //! discarded. stMetaData_.eFormat is UNKNOWN.
     //!   INCOMPLETE: The framer found what could be a message, but there
-    //! are no more bytes in the internal buffer.
+    //! are no more bytes in the internal buffer. stMetaData_.eFormat is the
+    //! candidate frame's format, never UNKNOWN, even if only part of its sync
+    //! has been read.
     //!   BUFFER_EMPTY: There are no more bytes in the internal buffer.
     //!   BUFFER_FULL: The frame found is larger than uiFrameBufferSize_ bytes.
     //----------------------------------------------------------------------------
