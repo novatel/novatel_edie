@@ -190,7 +190,7 @@ TEST_F(ProprietaryFramerTest, PROPRIETARY_BINARY_BYTE_BY_BYTE)
 
     MetaDataStruct stExpectedMetaData;
     MetaDataStruct stTestMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
 
     while (true)
     {
@@ -198,7 +198,6 @@ TEST_F(ProprietaryFramerTest, PROPRIETARY_BINARY_BYTE_BY_BYTE)
         uiRemainingBytes--;
         stExpectedMetaData.uiLength = uiLogSize - uiRemainingBytes;
 
-        if (stExpectedMetaData.uiLength == OEM4_BINARY_SYNC_LENGTH - 1) { stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; }
 
         if (uiRemainingBytes > 0)
         {

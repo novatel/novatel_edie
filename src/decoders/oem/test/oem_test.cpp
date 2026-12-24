@@ -455,7 +455,7 @@ TYPED_TEST(BinaryFramerTest, BINARY_BYTE_BY_BYTE)
     uint32_t uiRemainingBytes = uiLogSize;
 
     MetaDataStruct stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataStruct stTestMetaData;
 
     while (true)
@@ -464,10 +464,6 @@ TYPED_TEST(BinaryFramerTest, BINARY_BYTE_BY_BYTE)
         uiRemainingBytes--;
         stExpectedMetaData.uiLength = uiLogSize - uiRemainingBytes;
 
-        if (stExpectedMetaData.uiLength == OEM4_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -765,7 +761,7 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_BYTE_BY_BYTE)
     uint32_t uiRemainingBytes = uiLogSize;
 
     MetaDataStruct stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataStruct stTestMetaData;
 
     while (true)
@@ -774,10 +770,6 @@ TYPED_TEST(ShortBinaryFramerTest, SHORT_BINARY_BYTE_BY_BYTE)
         uiRemainingBytes--;
         stExpectedMetaData.uiLength = uiLogSize - uiRemainingBytes;
 
-        if (stExpectedMetaData.uiLength == OEM4_SHORT_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -1931,7 +1923,7 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
     uint32_t uiBytesWritten = 0;
 
     MetaDataBase stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataBase* stTestMetaData;
 
     while (true)
@@ -1941,10 +1933,6 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
         uiBytesWritten = uiLogSize - uiRemainingBytes;
         stExpectedMetaData.uiLength = uiBytesWritten;
 
-        if (stExpectedMetaData.uiLength == OEM4_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -1952,10 +1940,7 @@ TEST_F(FramerManagerTest, BINARY_BYTE_BY_BYTE)
         }
 
         ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), MAX_BINARY_MESSAGE_LENGTH, stTestMetaData));
-        if (uiBytesWritten > 3)
-        {
-            compareMetaData(stExpectedMetaData, stTestMetaData);
-        }
+        compareMetaData(stExpectedMetaData, stTestMetaData);
     }
 
     stExpectedMetaData.uiLength = uiLogSize;
@@ -2169,7 +2154,7 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
     uint32_t uiBytesWritten = 0;
 
     MetaDataBase stExpectedMetaData;
-    stExpectedMetaData.eFormat = DECODE_FORMAT::UNKNOWN;
+    stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY; // Even a partial sync is reported as BINARY
     MetaDataBase* stTestMetaData;
 
     while (true)
@@ -2179,10 +2164,6 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
         uiBytesWritten = uiLogSize - uiRemainingBytes;
         stExpectedMetaData.uiLength = uiBytesWritten;
 
-        if (stExpectedMetaData.uiLength == OEM4_SHORT_BINARY_SYNC_LENGTH)
-        {
-            stExpectedMetaData.eFormat = DECODE_FORMAT::BINARY;
-        }
 
         if (uiRemainingBytes == 0)
         {
@@ -2191,10 +2172,7 @@ TEST_F(FramerManagerTest, SHORT_BINARY_BYTE_BY_BYTE)
 
         ASSERT_EQ(STATUS::INCOMPLETE, pclMyFramerManager->GetFrame(pucMyTestFrameBuffer.get(), MAX_SHORT_BINARY_MESSAGE_LENGTH, stTestMetaData));
 
-        if (uiBytesWritten > 3)
-        {
-            compareMetaData(stExpectedMetaData, stTestMetaData);
-        }
+        compareMetaData(stExpectedMetaData, stTestMetaData);
     }
 
     stExpectedMetaData.uiLength = uiLogSize;
