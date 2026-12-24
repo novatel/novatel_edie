@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <charconv>
 #include <cstring>
@@ -59,10 +60,13 @@ class MessageDecoderBase
   private:
     static inline size_t FindFirstAsciiTokenDelimiter(std::string_view sMessage_, const char tokenDelimiter_, const char endDelimiter_)
     {
+        // Most characters are above both delimiters, so one comparison rules them out
+        const unsigned char maxDelimiter = std::max<unsigned char>(tokenDelimiter_, endDelimiter_);
         size_t i = 0;
         for (; i < sMessage_.size(); i++)
         {
-            if (sMessage_[i] == tokenDelimiter_ || sMessage_[i] == endDelimiter_) { return i; }
+            const char c = sMessage_[i];
+            if (static_cast<unsigned char>(c) <= maxDelimiter && (c == tokenDelimiter_ || c == endDelimiter_)) { return i; }
         }
         return i;
     }
