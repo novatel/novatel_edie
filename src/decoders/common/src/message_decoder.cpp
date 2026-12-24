@@ -515,7 +515,7 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
     {
         if (!prepareToken(needsDelimiter))
         {
-            SPDLOG_LOGGER_CRITICAL(pclMyLogger, "DecodeAscii(): Message ended unexpectedly\n");
+            SPDLOG_LOGGER_DEBUG(pclMyLogger, "DecodeAscii(): Message ended unexpectedly\n");
             return STATUS::MALFORMED_INPUT;
         }
         needsDelimiter = true;
