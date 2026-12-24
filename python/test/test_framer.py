@@ -1102,3 +1102,59 @@ def test_oem_framer_peek_then_get_frame(helper):
     assert meta.format == DECODE_FORMAT.ASCII
 
     helper.test_framer(DECODE_FORMAT.ASCII, len(second))
+
+
+FLUSH_FIRST = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+FLUSH_SECOND = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
+
+
+def test_oem_framer_flush_length(helper):
+    framer = helper.framer
+    framer.write(FLUSH_FIRST + FLUSH_SECOND)
+    starting_available_space = framer.available_space
+
+    assert framer.flush(0) == b""
+    assert framer.flush(10) == FLUSH_FIRST[:10]
+    assert framer.available_space == starting_available_space + 10
+    assert framer.flush(len(FLUSH_FIRST) - 10) == FLUSH_FIRST[10:]
+    # A length past the end of the buffer flushes only what is there
+    assert framer.flush(2 * len(FLUSH_SECOND)) == FLUSH_SECOND
+    with pytest.raises(ne.BufferEmptyException):
+        framer.get_frame()
+
+
+def test_oem_framer_peek_then_flush(helper):
+    framer = helper.framer
+    framer.write(b"xyz" + FLUSH_FIRST + FLUSH_SECOND)
+    for expected, expected_format, expected_complete in [(b"xyz", DECODE_FORMAT.UNKNOWN, False),
+                                                         (FLUSH_FIRST, DECODE_FORMAT.ASCII, True),
+                                                         (FLUSH_SECOND, DECODE_FORMAT.ASCII, True)]:
+        frame, meta, known_complete = framer.peek()
+        assert (frame, meta.format, known_complete) == (expected, expected_format, expected_complete)
+        assert framer.flush(meta.length) == expected
+    with pytest.raises(ne.BufferEmptyException):
+        framer.peek()
+
+
+def test_oem_framer_flush_partial_frame(helper):
+    # Flushing a frame that get_frame() has partly scanned must not leave stale state behind
+    framer = helper.framer
+    framer.write(FLUSH_FIRST[:50])
+    with pytest.raises(ne.IncompleteException):
+        framer.get_frame()
+    assert framer.flush(50) == FLUSH_FIRST[:50]
+
+    framer.write(FLUSH_SECOND)
+    frame, meta = framer.get_frame()
+    assert frame == FLUSH_SECOND
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_oem_framer_flush_without_reporting_unknown_bytes(helper):
+    # The bytes are still removed, just not returned
+    framer = helper.framer
+    framer.report_unknown_bytes = False
+    framer.write(FLUSH_FIRST)
+    assert framer.flush(10) == b""
+    framer.report_unknown_bytes = True
+    assert framer.flush() == FLUSH_FIRST[10:]

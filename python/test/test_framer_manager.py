@@ -701,6 +701,58 @@ def test_oem_framer_manager_flush(oem_framer_manager):
     assert oem_framer_manager.available_space == starting_available_space
 
 
+FLUSH_FIRST = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
+FLUSH_SECOND = b"%RAWIMUSXA,1692,484620.664;00,11,1692,484620.664389000,00801503,43110635,-817242,-202184,-215194,-41188,-9895*a5db8c7b\r\n"
+
+
+def test_oem_framer_manager_flush_length(oem_framer_manager):
+    oem_framer_manager.write(FLUSH_FIRST + FLUSH_SECOND)
+    starting_available_space = oem_framer_manager.available_space
+
+    assert oem_framer_manager.flush(0) == b""
+    assert oem_framer_manager.flush(10) == FLUSH_FIRST[:10]
+    assert oem_framer_manager.available_space == starting_available_space + 10
+    assert oem_framer_manager.flush(len(FLUSH_FIRST) - 10) == FLUSH_FIRST[10:]
+    # A length past the end of the buffer flushes only what is there
+    assert oem_framer_manager.flush(2 * len(FLUSH_SECOND)) == FLUSH_SECOND
+    with pytest.raises(ne.BufferEmptyException):
+        oem_framer_manager.get_frame()
+
+
+def test_oem_framer_manager_peek_then_flush(oem_framer_manager):
+    oem_framer_manager.write(b"xyz" + FLUSH_FIRST + FLUSH_SECOND)
+    for expected, expected_format, expected_complete in [(b"xyz", DECODE_FORMAT.UNKNOWN, False),
+                                                         (FLUSH_FIRST, DECODE_FORMAT.ASCII, True),
+                                                         (FLUSH_SECOND, DECODE_FORMAT.ASCII, True)]:
+        frame, meta, known_complete = oem_framer_manager.peek()
+        assert (frame, meta.format, known_complete) == (expected, expected_format, expected_complete)
+        assert oem_framer_manager.flush(meta.length) == expected
+    with pytest.raises(ne.BufferEmptyException):
+        oem_framer_manager.peek()
+
+
+def test_oem_framer_manager_flush_partial_frame(oem_framer_manager):
+    # Flushing a frame that get_frame() has partly scanned must not leave stale state behind
+    oem_framer_manager.write(FLUSH_FIRST[:50])
+    with pytest.raises(ne.IncompleteException):
+        oem_framer_manager.get_frame()
+    assert oem_framer_manager.flush(50) == FLUSH_FIRST[:50]
+
+    oem_framer_manager.write(FLUSH_SECOND)
+    frame, meta = oem_framer_manager.get_frame()
+    assert frame == FLUSH_SECOND
+    assert meta.format == DECODE_FORMAT.ASCII
+
+
+def test_oem_framer_manager_flush_without_reporting_unknown_bytes(oem_framer_manager):
+    # The bytes are still removed, just not returned
+    oem_framer_manager.report_unknown_bytes = False
+    oem_framer_manager.write(FLUSH_FIRST)
+    assert oem_framer_manager.flush(10) == b""
+    oem_framer_manager.report_unknown_bytes = True
+    assert oem_framer_manager.flush() == FLUSH_FIRST[10:]
+
+
 def test_oem_framer_manager_iteration(oem_framer_manager):
     data = b"#BESTPOSA,COM1,0,83.5,FINESTEERING,2163,329760.000,02400000,b1f6,65535;SOL_COMPUTED,SINGLE,51.15043874397,-114.03066788586,1097.6822,-17.0000,WGS84,1.3648,1.1806,3.1112,\"\",0.000,0.000,18,18,18,0,00,02,11,01*c3194e35\r\n"
     starting_available_space = oem_framer_manager.available_space
