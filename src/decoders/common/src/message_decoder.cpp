@@ -494,8 +494,9 @@ STATUS MessageDecoderBase::DecodeAscii(const FieldInfo& vMsgDefFields_, std::str
     const auto prepareToken = [&](bool needsDelimiter) {
         if constexpr (Abbreviated)
         {
-            const auto start = sMessage_.find_first_not_of(stMyFrameFormat.abbrevAsciiFormatting);
-            if (start == std::string_view::npos || (needsDelimiter && start == 0)) { return false; }
+            size_t start = 0;
+            while (start < sMessage_.size() && bsMyAbbrevAsciiFormatting[static_cast<unsigned char>(sMessage_[start])]) { start++; }
+            if (start == sMessage_.size() || (needsDelimiter && start == 0)) { return false; }
             sMessage_.remove_prefix(start);
         }
         else

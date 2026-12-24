@@ -27,6 +27,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bitset>
 #include <cassert>
 #include <charconv>
 #include <cstring>
@@ -82,6 +83,7 @@ class MessageDecoderBase
 
     std::string sMyExpectedMessageFamily;
     FrameFormat stMyFrameFormat;
+    std::bitset<256> bsMyAbbrevAsciiFormatting; // The abbrevAsciiFormatting characters, for lookups without memchr
 
     std::function<size_t(const size_t, const uintptr_t, const uintptr_t)> fMyAlignmentFunc = MessageDatabase::NoAlign;
 
@@ -256,6 +258,7 @@ class MessageDecoderBase
     {
         const auto it = MessageDatabase::GetAlignmentFunctions().find(sMyExpectedMessageFamily);
         if (it != MessageDatabase::GetAlignmentFunctions().end()) { fMyAlignmentFunc = it->second; }
+        for (const char c : stMyFrameFormat.abbrevAsciiFormatting) { bsMyAbbrevAsciiFormatting.set(static_cast<unsigned char>(c)); }
         InitFieldMaps();
         if (pclMyMsgDb != nullptr) { LoadJsonDb(std::move(pclMyMsgDb)); }
     }
